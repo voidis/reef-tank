@@ -1,0 +1,412 @@
+const TAU = Math.PI * 2;
+
+const SPECIES = {
+  clown: { length: 58, cruise: 46, agility: 2.7, tail: 7.2 },
+  chromis: { length: 33, cruise: 66, agility: 4.6, tail: 12 },
+};
+
+export class Fish {
+  constructor(kind, x, y, z = 0.7, scale = 1) {
+    this.kind = kind;
+    this.sp = SPECIES[kind];
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.baseLength = this.sp.length * (0.88 + Math.random() * 0.22);
+    this.length = this.baseLength * scale;
+    this.vx = (Math.random() < 0.5 ? -1 : 1) * this.sp.cruise * 0.6;
+    this.vy = (Math.random() - 0.5) * 10;
+    this.angle = Math.atan2(this.vy, this.vx);
+    this.wander = this.angle;
+    this.phase = Math.random() * TAU;
+    this.panic = 0;
+    this.orbit = Math.random() * TAU;
+    this.flip = 1;
+  }
+
+  update(dt, world) {
+    const { w, sandTop, fish, pellets, scare, home, onEat } = world;
+    const sp = this.sp;
+    let ax = 0;
+    let ay = 0;
+
+    this.wander += (Math.random() - 0.5) * dt * 5;
+    ax += Math.cos(this.wander) * 0.5;
+    ay += Math.sin(this.wander) * 0.34;
+
+    let scared = false;
+    for (const s of scare) {
+      const dx = this.x - s.x;
+      const dy = this.y - s.y;
+      const d = Math.hypot(dx, dy) || 0.001;
+      const R = 172 + this.length * 0.5;
+      if (d < R) {
+        const f = 1 - d / R;
+        ax += (dx / d) * f * 15;
+        ay += (dy / d) * f * 15;
+        // Blend toward the escape velocity by elapsed time instead of adding a
+        // per-frame impulse, so the shove is identical at 60Hz and 144Hz and
+        // cannot compound into a slingshot while a finger is held down.
+        const flee = sp.cruise * (1.7 + f * 1.2);
+        const kick = Math.min(1, dt * 14);
+        this.vx += ((dx / d) * flee - this.vx) * kick;
+        this.vy += ((dy / d) * flee - this.vy) * kick;
+        this.panic = Math.max(this.panic, 0.55 + f * 0.5);
+        scared = true;
+      }
+    }
+    this.panic = Math.max(0, this.panic - dt * 0.6);
+    const calm = 1 - Math.min(1, this.panic);
+
+    let food = null;
+    let foodD = Infinity;
+    if (this.panic < 0.4) {
+      for (const p of pellets) {
+        if (p.eaten) continue;
+        const d = Math.hypot(p.x - this.x, p.y - this.y);
+        if (d < foodD) {
+          foodD = d;
+          food = p;
+        }
+      }
+    }
+
+    if (food) {
+      const dx = food.x - this.x;
+      const dy = food.y - this.y;
+      const d = Math.hypot(dx, dy) || 0.001;
+      ax += (dx / d) * 3.1;
+      ay += (dy / d) * 3.1;
+      if (d < this.length * 0.45) {
+        food.eaten = true;
+        this.panic = Math.max(0, this.panic - 0.5);
+        if (onEat) onEat(food);
+        food = null;
+      }
+    }
+
+    if (this.kind === 'clown') {
+      const hd = Math.hypot(this.x - home.x, this.y - home.y);
+      if (!scared && this.panic < 0.35 && !food && hd > 160) {
+        const pull = Math.min(1, (hd - 160) / 220) * 1.7;
+        ax += ((home.x - this.x) / hd) * pull;
+        ay += ((home.y - home.sx * 1.2 - this.y) / hd) * pull;
+      }
+      this.orbit += dt * 0.6;
+      ax += Math.cos(this.orbit) * 0.22 * calm;
+      ay += Math.sin(this.orbit * 1.3) * 0.2 * calm;
+    }
+
+    if (this.kind === 'chromis') {
+      const flock = 0.25 + calm * 0.75;
+      const sc = world.school;
+      if (sc) {
+        const dx = sc.x - this.x;
+        const dy = sc.y - this.y;
+        const d = Math.hypot(dx, dy) || 0.001;
+        const pull = Math.min(1, d / 360) * 0.95;
+        ax += (dx / d) * pull;
+        ay += (dy / d) * pull;
+      }
+      let cx = 0;
+      let cy = 0;
+      let avx = 0;
+      let avy = 0;
+      let n = 0;
+      for (const o of fish) {
+        if (o === this || o.kind !== 'chromis') continue;
+        const dx = o.x - this.x;
+        const dy = o.y - this.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 150) {
+          cx += o.x;
+          cy += o.y;
+          avx += o.vx;
+          avy += o.vy;
+          n++;
+        }
+      }
+      if (n > 0) {
+        cx /= n;
+        cy /= n;
+        const cdx = cx - this.x;
+        const cdy = cy - this.y;
+        const cd = Math.hypot(cdx, cdy) || 0.001;
+        ax += (cdx / cd) * 0.8 * flock;
+        ay += (cdy / cd) * 0.8 * flock;
+        avx /= n;
+        avy /= n;
+        const av = Math.hypot(avx, avy) || 0.001;
+        ax += (avx / av) * 0.95 * flock;
+        ay += (avy / av) * 0.95 * flock;
+      }
+    }
+
+    for (const o of fish) {
+      if (o === this) continue;
+      const dx = this.x - o.x;
+      const dy = this.y - o.y;
+      const d = Math.hypot(dx, dy);
+      const sameKind = this.kind === o.kind;
+      const min = (this.length + o.length) * (sameKind ? 0.62 : 0.42);
+      if (d < min && d > 0.001) {
+        const f = (1 - d / min) * (sameKind ? 8.5 : 6);
+        ax += (dx / d) * f;
+        ay += (dy / d) * f;
+      }
+    }
+
+    const padX = 42 + this.length * 0.3;
+    const padTop = 26 + this.length * 0.25;
+    const padBottom = Math.max(padTop + 40, sandTop - this.length * 0.3);
+    if (this.x < padX) ax += ((padX - this.x) / padX) * 4;
+    if (this.x > w - padX) ax -= ((this.x - (w - padX)) / padX) * 4;
+    if (this.y < padTop) ay += ((padTop - this.y) / padTop) * 4;
+    if (this.y > padBottom) ay -= Math.min(4, (this.y - padBottom) / 24) * 4;
+
+    const mag = Math.hypot(ax, ay) || 0.001;
+    let speed = sp.cruise * (1 + this.panic * 1.35);
+    if (food) speed *= foodD < 90 ? 0.75 : 1.15;
+    const tx = (ax / mag) * speed;
+    const ty = (ay / mag) * speed;
+    const k = 1 - Math.exp(-sp.agility * dt * (1 + this.panic * 0.9));
+    this.vx += (tx - this.vx) * k;
+    this.vy += (ty - this.vy) * k;
+
+    let vmag = Math.hypot(this.vx, this.vy);
+    const cap = sp.cruise * (1 + this.panic * 1.9);
+    if (vmag > cap) {
+      this.vx *= cap / vmag;
+      this.vy *= cap / vmag;
+      vmag = cap;
+    }
+
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+
+    // Guarded so a very short viewport cannot invert the min/max pair.
+    const minX = this.length * 0.3;
+    const minY = this.length * 0.22;
+    const maxX = Math.max(minX, w - this.length * 0.3);
+    const maxY = Math.max(minY, sandTop - this.length * 0.18);
+    this.x = Math.min(maxX, Math.max(minX, this.x));
+    this.y = Math.min(maxY, Math.max(minY, this.y));
+
+    if (vmag > 6) {
+      const target = Math.atan2(this.vy, this.vx);
+      let diff = target - this.angle;
+      while (diff > Math.PI) diff -= TAU;
+      while (diff < -Math.PI) diff += TAU;
+      this.angle += diff * Math.min(1, dt * (5 + this.panic * 4));
+    }
+
+    this.phase += dt * (sp.tail + vmag * 0.06);
+  }
+
+  bodyPath(ctx, L, H, bend) {
+    ctx.beginPath();
+    ctx.moveTo(L * 0.5, 0);
+    ctx.bezierCurveTo(L * 0.42, -H * 0.86, L * 0.16, -H * 1.2, -L * 0.22, -H * 0.82 + bend * 0.6);
+    ctx.bezierCurveTo(-L * 0.34, -H * 0.55 + bend, -L * 0.34, H * 0.55 + bend, -L * 0.22, H * 0.82 + bend * 0.6);
+    ctx.bezierCurveTo(L * 0.16, H * 1.2, L * 0.42, H * 0.86, L * 0.5, 0);
+    ctx.closePath();
+  }
+
+  drawTail(ctx, L, H, clown) {
+    ctx.beginPath();
+    if (clown) {
+      ctx.moveTo(0, -H * 0.3);
+      ctx.bezierCurveTo(-L * 0.12, -H * 1.02, -L * 0.28, -H * 1.02, -L * 0.3, -H * 0.55);
+      ctx.quadraticCurveTo(-L * 0.37, 0, -L * 0.3, H * 0.55);
+      ctx.bezierCurveTo(-L * 0.28, H * 1.02, -L * 0.12, H * 1.02, 0, H * 0.3);
+    } else {
+      ctx.moveTo(0, -H * 0.3);
+      ctx.quadraticCurveTo(-L * 0.13, -H * 0.62, -L * 0.24, -H * 0.86);
+      ctx.quadraticCurveTo(-L * 0.1, 0, -L * 0.24, H * 0.86);
+      ctx.quadraticCurveTo(-L * 0.13, H * 0.62, 0, H * 0.3);
+    }
+    ctx.closePath();
+
+    if (clown) {
+      const tg = ctx.createLinearGradient(0, -H, -L * 0.3, H);
+      tg.addColorStop(0, '#ff9350');
+      tg.addColorStop(1, '#ef5d0b');
+      ctx.fillStyle = tg;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(250, 246, 236, 0.5)';
+      ctx.lineWidth = L * 0.014;
+      ctx.stroke();
+    } else {
+      const tg = ctx.createLinearGradient(0, -H, -L * 0.28, H);
+      tg.addColorStop(0, 'rgba(96, 214, 232, 0.62)');
+      tg.addColorStop(1, 'rgba(58, 172, 198, 0.6)');
+      ctx.fillStyle = tg;
+      ctx.fill();
+    }
+  }
+
+  drawFins(ctx, L, H, bend, clown) {
+    const sway = Math.sin(this.phase * 0.9) * 0.1;
+
+    ctx.beginPath();
+    ctx.moveTo(L * 0.22, -H * 0.9);
+    ctx.bezierCurveTo(
+      L * 0.1,
+      -H * (clown ? 1.95 : 1.7) + bend - sway * H,
+      -L * 0.08,
+      -H * (clown ? 1.85 : 1.6) + bend + sway * H,
+      -L * 0.24,
+      -H * 0.72
+    );
+    ctx.closePath();
+    if (clown) {
+      ctx.fillStyle = '#f26a15';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(250, 246, 236, 0.35)';
+      ctx.lineWidth = L * 0.012;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(124, 234, 248, 0.5)';
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(L * 0.12, H * 0.72);
+    ctx.quadraticCurveTo(-L * 0.06, H * (clown ? 1.42 : 1.3) + sway * H, -L * 0.22, H * 0.68);
+    ctx.closePath();
+    ctx.fillStyle = clown ? '#f26a15' : 'rgba(124, 234, 248, 0.42)';
+    ctx.fill();
+  }
+
+  draw(ctx) {
+    const L = this.length;
+    const clown = this.kind === 'clown';
+    const H = L * (clown ? 0.33 : 0.3);
+    const bend = Math.sin(this.phase) * L * 0.045;
+    const tailSwing = Math.sin(this.phase - 0.55) * 0.4;
+    const zScale = 0.72 + this.z * 0.52;
+    // Hysteresis keeps the body from flickering when a fish swims near-vertical.
+    const facing = Math.cos(this.angle);
+    if (Math.abs(facing) > 0.12) this.flip = facing < 0 ? -1 : 1;
+    const flip = this.flip;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.angle);
+    ctx.scale(zScale, zScale * flip);
+    ctx.globalAlpha = 0.88 + this.z * 0.12;
+
+    ctx.save();
+    ctx.translate(-L * 0.3, bend * 0.8);
+    ctx.rotate(tailSwing);
+    this.drawTail(ctx, L, H, clown);
+    ctx.restore();
+
+    this.drawFins(ctx, L, H, bend, clown);
+
+    this.bodyPath(ctx, L, H, bend);
+    const bg = ctx.createLinearGradient(0, -H * 1.25, 0, H * 1.25);
+    if (clown) {
+      bg.addColorStop(0, '#c93f08');
+      bg.addColorStop(0.35, '#ff7418');
+      bg.addColorStop(0.75, '#ff9a4d');
+      bg.addColorStop(1, '#ffd2a1');
+    } else {
+      bg.addColorStop(0, '#063d52');
+      bg.addColorStop(0.3, '#0d8aa6');
+      bg.addColorStop(0.68, '#2cc0d4');
+      bg.addColorStop(1, '#9fe4ec');
+    }
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.strokeStyle = clown ? 'rgba(44, 22, 12, 0.45)' : 'rgba(8, 62, 80, 0.45)';
+    ctx.lineWidth = L * 0.014;
+    ctx.stroke();
+
+    ctx.save();
+    this.bodyPath(ctx, L, H, bend);
+    ctx.clip();
+
+    if (clown) {
+      const bands = [
+        [0.235, 0.085],
+        [-0.045, 0.115],
+        [-0.265, 0.075],
+      ];
+      for (const [cxr, wr] of bands) {
+        const cx = cxr * L;
+        const bw = wr * L;
+        ctx.beginPath();
+        ctx.moveTo(cx - bw * 0.5, -H * 1.9);
+        ctx.bezierCurveTo(cx + bw * 0.5, -H * 0.8, cx + bw * 0.5, H * 0.8, cx - bw * 0.5, H * 1.9);
+        ctx.lineTo(cx + bw * 0.85, H * 1.9);
+        ctx.bezierCurveTo(cx + bw * 1.85, H * 0.8, cx + bw * 1.85, -H * 0.8, cx + bw * 0.85, -H * 1.9);
+        ctx.closePath();
+        ctx.fillStyle = '#fdf8f0';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(28, 18, 14, 0.85)';
+        ctx.lineWidth = L * 0.019;
+        ctx.stroke();
+      }
+    } else {
+      const sheen = ctx.createRadialGradient(L * 0.14, -H * 0.55, 0, L * 0.14, -H * 0.55, L * 0.6);
+      sheen.addColorStop(0, 'rgba(240, 255, 255, 0.18)');
+      sheen.addColorStop(1, 'rgba(240, 255, 255, 0)');
+      ctx.fillStyle = sheen;
+      ctx.fillRect(-L * 0.6, -H * 1.8, L * 1.3, H * 3.6);
+
+      ctx.beginPath();
+      ctx.moveTo(L * 0.38, -H * 0.12);
+      ctx.bezierCurveTo(L * 0.2, -H * 0.3, -L * 0.06, -H * 0.26, -L * 0.26, -H * 0.06);
+      ctx.strokeStyle = 'rgba(236, 255, 255, 0.18)';
+      ctx.lineWidth = L * 0.05;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(L * 0.08, H * 0.26);
+    ctx.rotate(0.5 + Math.sin(this.phase * 1.15) * 0.4);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, L * 0.15, L * 0.055, 0, 0, TAU);
+    ctx.fillStyle = clown ? 'rgba(255, 214, 175, 0.45)' : 'rgba(206, 252, 255, 0.35)';
+    ctx.fill();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.moveTo(L * 0.2, -H * 0.5);
+    ctx.quadraticCurveTo(L * 0.16, 0, L * 0.2, H * 0.42);
+    ctx.strokeStyle = clown ? 'rgba(90, 40, 18, 0.3)' : 'rgba(6, 52, 68, 0.35)';
+    ctx.lineWidth = L * 0.012;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(L * 0.5, H * 0.02);
+    ctx.lineTo(L * 0.42, H * 0.14);
+    ctx.strokeStyle = 'rgba(40, 20, 12, 0.45)';
+    ctx.lineWidth = L * 0.016;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    const ex = L * 0.3;
+    const ey = -H * 0.3;
+    ctx.beginPath();
+    ctx.arc(ex, ey, L * 0.05, 0, TAU);
+    ctx.fillStyle = '#101c24';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(ex - L * 0.013, ey - L * 0.015, L * 0.017, 0, TAU);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.fill();
+
+    if (this.z < 0.98) {
+      this.bodyPath(ctx, L, H, bend);
+      ctx.fillStyle = `rgba(7, 42, 56, ${(1 - this.z) * 0.24})`;
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
