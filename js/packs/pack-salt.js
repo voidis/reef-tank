@@ -1,4 +1,4 @@
-// The reef variety pack: 52 marine species the tank did not have, and six new
+// The reef variety pack: 51 marine species the tank did not have, and six new
 // decorations. The fish are the ones a reef keeper meets after the starter
 // coral-garden set — the cryptic bottom dwellers, the ambush hunters, the
 // open-water schoolers and the odd shapes (pipefish, frogfish, boxfish).

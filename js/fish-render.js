@@ -1290,9 +1290,10 @@ export class RealFish extends Fish {
   // orange saddle and white scalpel band, drawn inside the body clip.
   peduncle(ctx, L, H, S) {
     // A pack record may give one colour; the wrist band then stays invisible.
-    const [fill, band] = Array.isArray(S.tailPatch)
+    const patch = Array.isArray(S.tailPatch) && S.tailPatch.length === 2
       ? S.tailPatch
       : [S.tailPatch, "rgba(0, 0, 0, 0)"];
+    const [fill, band] = patch;
     const px = -L * 0.225;
     const glow = ctx.createRadialGradient(
       px,
