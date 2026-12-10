@@ -8,13 +8,94 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <canvas id="tank" role="img" aria-label="A saltwater aquarium: two clownfish hovering over an anemone and a school of blue-green chromis"></canvas>
+  <canvas id="tank" role="img" aria-label="A saltwater aquarium you can stock with fish and decorate"></canvas>
 
   <p class="hint" id="hint">
     <span>tap to feed</span>
     <span class="dot">·</span>
     <span>press &amp; hold to stir the water</span>
   </p>
+
+  <button id="panel-toggle" class="gear" type="button" aria-expanded="false" aria-controls="panel" title="Tank settings">⚙</button>
+
+  <aside id="panel" class="panel" hidden aria-label="Tank settings">
+    <header>
+      <h2>Your tank</h2>
+      <button id="panel-close" class="x" type="button" aria-label="Close settings">×</button>
+    </header>
+
+    <h3>Tank care</h3>
+    <div class="care" id="care">
+      <div class="care-row">
+        <span class="care-key">Fed</span>
+        <span class="care-meter"><span class="care-fill" id="hunger-fill"></span></span>
+        <output class="care-word" id="hunger-out">Content</output>
+      </div>
+      <div class="care-row">
+        <span class="care-key">Mood</span>
+        <span class="care-meter"><span class="care-fill is-mood" id="mood-fill"></span></span>
+        <output class="care-word" id="mood-out">Happy</output>
+      </div>
+      <div class="tasks" id="tasks"></div>
+      <button id="feed" class="feed" type="button">Feed the tank</button>
+    </div>
+    <p class="tip">Tap the water to drop food where you point — the crew runs for it.</p>
+
+    <h3>Water type</h3>
+    <div class="chips" id="ecosystem"></div>
+    <p class="tip" id="eco-tip"></p>
+
+    <h3>Environment</h3>
+    <div class="chips" id="presets"></div>
+
+    <h3>Fish</h3>
+    <div class="species" id="species"></div>
+    <p class="tip">Pick a name to swap that fish for another.</p>
+
+    <h3>Decorations</h3>
+    <div class="decor-bar">
+      <span class="sp-pick-wrap">
+        <select id="decor-pick" class="sp-pick" aria-label="Decoration to add"></select>
+      </span>
+      <button id="decor-add" class="step" type="button" aria-label="Add decoration">+</button>
+    </div>
+    <div class="decor-list" id="decor-list"></div>
+    <p class="tip">Add one, then drag it anywhere on the sand. × clears it.</p>
+
+    <h3>Clean-up crew</h3>
+    <div class="crew" id="crew"></div>
+    <p class="tip">Hermit crabs work the sand and climb whatever you place; cleaner shrimp perch on the corals.</p>
+
+    <div class="row"><label for="size">Fish size</label><output id="size-out"></output></div>
+    <input id="size" type="range" min="0.6" max="1.6" step="0.05" />
+
+    <div class="row"><label for="speed">Swim speed</label><output id="speed-out"></output></div>
+    <input id="speed" type="range" min="0.5" max="2" step="0.05" />
+
+    <h3>Water</h3>
+    <div class="row"><label for="current">Current</label><output id="current-out"></output></div>
+    <input id="current" type="range" min="0" max="1.5" step="0.05" />
+
+    <div class="checks">
+      <label class="check"><input id="shafts" type="checkbox" /> Light shafts</label>
+      <label class="check"><input id="bubbles" type="checkbox" /> Bubbles</label>
+      <label class="check"><input id="snow" type="checkbox" /> Marine snow</label>
+      <label class="check"><input id="grass" type="checkbox" /> Plants</label>
+      <label class="check"><input id="shadows" type="checkbox" /> Fish shadows</label>
+    </div>
+
+    <h3>Still frame</h3>
+    <div class="still-row">
+      <button id="export-still" class="reset" type="button">Save 8K still</button>
+      <output id="export-out" class="still-out">7680 px long edge</output>
+    </div>
+    <p class="tip">Repaints the tank at 7680 px and writes a PNG. Ctrl/Cmd+S does the same.</p>
+
+    <footer>
+      <button id="reset" class="reset" type="button">Reset to reef</button>
+      <span id="saved" class="saved">saved</span>
+    </footer>
+  </aside>
 
   <script type="module" src="js/main.js"></script>
 </body>

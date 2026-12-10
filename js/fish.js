@@ -3,12 +3,17 @@ const TAU = Math.PI * 2;
 const SPECIES = {
   clown: { length: 58, cruise: 46, agility: 2.7, tail: 7.2 },
   chromis: { length: 33, cruise: 66, agility: 4.6, tail: 12 },
+  // a fish that holds one patch of the tank instead of roaming it
+  territory: { length: 40, cruise: 40, agility: 3.0, tail: 7.6 },
 };
 
 export class Fish {
   constructor(kind, x, y, z = 0.7, scale = 1) {
     this.kind = kind;
-    this.sp = SPECIES[kind];
+    // Each fish gets its own tuning object. Sharing the module-level record
+    // meant the last fish built rewrote the cruise speed and agility of every
+    // fish with the same core type.
+    this.sp = { ...SPECIES[kind] };
     this.x = x;
     this.y = y;
     this.z = z;
@@ -22,6 +27,31 @@ export class Fish {
     this.panic = 0;
     this.orbit = Math.random() * TAU;
     this.flip = 1;
+
+    // Personality: two fish of one species no longer share one speed, one turn
+    // rate and one destination. `pace` scales cruise, `turn` scales agility and
+    // `verve` the rate the heading wanders at. The shoal fields put each fish in
+    // its own slot around the shoal instead of on the anchor itself.
+    this.pace = 0.86 + Math.random() * 0.28;
+    // Not `turn`: the renderer keeps a smoothed turn rate under that name, and
+    // the two would overwrite each other (a zero there stops all steering).
+    this.steer = 0.86 + Math.random() * 0.46;
+    this.verve = 0.6 + Math.random() * 0.9;
+    this.shoalAngle = Math.random() * TAU;
+    this.shoalSpin = (Math.random() < 0.5 ? -1 : 1) * (0.12 + Math.random() * 0.28);
+    this.shoalR = 26 + Math.random() * 110;
+    // A wanderer keeps a beat of its own: a soft patch of the tank it works
+    // around, which drifts, rather than one heading it random-walks into a
+    // corner with and then holds.
+    this.patch = {
+      x,
+      y,
+      rx: 110 + Math.random() * 150,
+      ry: 55 + Math.random() * 95,
+      seed: Math.random() * TAU,
+      t: Math.random() * 60,
+    };
+    this.shoal = null;
   }
 
   update(dt, world) {
@@ -30,7 +60,7 @@ export class Fish {
     let ax = 0;
     let ay = 0;
 
-    this.wander += (Math.random() - 0.5) * dt * 5;
+    this.wander += (Math.random() - 0.5) * dt * (2.6 + this.verve * 4);
     ax += Math.cos(this.wander) * 0.5;
     ay += Math.sin(this.wander) * 0.34;
 
@@ -85,26 +115,36 @@ export class Fish {
       }
     }
 
-    if (this.kind === 'clown') {
+    // "clown" hovers loosely around the tank's home; "territory" is the same
+    // instinct held to a much smaller patch of it, which is what a cichlid does.
+    if (this.kind === 'clown' || this.kind === 'territory') {
+      const boss = this.kind === 'territory';
+      const radius = boss ? 95 : 160;
       const hd = Math.hypot(this.x - home.x, this.y - home.y);
-      if (!scared && this.panic < 0.35 && !food && hd > 160) {
-        const pull = Math.min(1, (hd - 160) / 220) * 1.7;
+      if (!scared && this.panic < 0.35 && !food && hd > radius) {
+        const pull = Math.min(1, (hd - radius) / (boss ? 150 : 220)) * (boss ? 2.5 : 1.7);
         ax += ((home.x - this.x) / hd) * pull;
         ay += ((home.y - home.sx * 1.2 - this.y) / hd) * pull;
       }
-      this.orbit += dt * 0.6;
-      ax += Math.cos(this.orbit) * 0.22 * calm;
-      ay += Math.sin(this.orbit * 1.3) * 0.2 * calm;
+      this.orbit += dt * (boss ? 0.95 : 0.6);
+      ax += Math.cos(this.orbit) * (boss ? 0.34 : 0.22) * calm;
+      ay += Math.sin(this.orbit * 1.3) * (boss ? 0.28 : 0.2) * calm;
     }
 
     if (this.kind === 'chromis') {
       const flock = 0.25 + calm * 0.75;
-      const sc = world.school;
+      // A species anchors its shoal on its own beat of the tank; a fish orbits
+      // a slot inside it. Without the per-species anchor every shoaling fish in
+      // the tank swam to the same point and stayed in one knot.
+      const sc = (world.schools && this.shoal && world.schools[this.shoal]) || world.school;
       if (sc) {
-        const dx = sc.x - this.x;
-        const dy = sc.y - this.y;
+        this.shoalAngle += dt * this.shoalSpin;
+        const tx = sc.x + Math.cos(this.shoalAngle) * this.shoalR;
+        const ty = sc.y + Math.sin(this.shoalAngle * 0.8 + this.patch.seed) * this.shoalR * 0.6;
+        const dx = tx - this.x;
+        const dy = ty - this.y;
         const d = Math.hypot(dx, dy) || 0.001;
-        const pull = Math.min(1, d / 360) * 0.95;
+        const pull = Math.min(1, d / 280) * 0.95;
         ax += (dx / d) * pull;
         ay += (dy / d) * pull;
       }
@@ -114,7 +154,10 @@ export class Fish {
       let avy = 0;
       let n = 0;
       for (const o of fish) {
-        if (o === this || o.kind !== 'chromis') continue;
+        // A shoal is one species. Counting every shoaling fish as a neighbour
+        // merged all the species of the tank into one flock, whatever anchor
+        // each had, which is why the tank ended up crowded in one place.
+        if (o === this || o.kind !== 'chromis' || o.shoal !== this.shoal) continue;
         const dx = o.x - this.x;
         const dy = o.y - this.y;
         const d = Math.hypot(dx, dy);
@@ -142,6 +185,22 @@ export class Fish {
       }
     }
 
+    if (this.kind === 'solo') {
+      // Solo fish patrol a beat of their own. The pull is soft and only grows
+      // with distance, so a fish still hunts, feeds and crosses the tank, but it
+      // comes back to its own patch instead of drifting to one spot for good.
+      const pb = this.patch;
+      pb.t += dt;
+      const bx = pb.x + Math.cos(pb.t * 0.055 + pb.seed) * pb.rx;
+      const by = pb.y + Math.sin(pb.t * 0.04 + pb.seed * 1.7) * pb.ry;
+      const dx = bx - this.x;
+      const dy = by - this.y;
+      const d = Math.hypot(dx, dy) || 0.001;
+      const pull = Math.min(1, d / 220) * 0.45 * calm;
+      ax += (dx / d) * pull;
+      ay += (dy / d) * pull;
+    }
+
     for (const o of fish) {
       if (o === this) continue;
       const dx = this.x - o.x;
@@ -165,16 +224,17 @@ export class Fish {
     if (this.y > padBottom) ay -= Math.min(4, (this.y - padBottom) / 24) * 4;
 
     const mag = Math.hypot(ax, ay) || 0.001;
-    let speed = sp.cruise * (1 + this.panic * 1.35);
-    if (food) speed *= foodD < 90 ? 0.75 : 1.15;
+    let speed = sp.cruise * this.pace * (1 + this.panic * 1.35);
+    // Hungry fish go for food harder; a fed tank nibbles at it.
+    if (food) speed *= (foodD < 90 ? 0.75 : 1.15) * (0.88 + (world.hunger || 0) * 0.5);
     const tx = (ax / mag) * speed;
     const ty = (ay / mag) * speed;
-    const k = 1 - Math.exp(-sp.agility * dt * (1 + this.panic * 0.9));
+    const k = 1 - Math.exp(-sp.agility * this.steer * dt * (1 + this.panic * 0.9));
     this.vx += (tx - this.vx) * k;
     this.vy += (ty - this.vy) * k;
 
     let vmag = Math.hypot(this.vx, this.vy);
-    const cap = sp.cruise * (1 + this.panic * 1.9);
+    const cap = sp.cruise * this.pace * (1 + this.panic * 1.9);
     if (vmag > cap) {
       this.vx *= cap / vmag;
       this.vy *= cap / vmag;

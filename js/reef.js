@@ -434,9 +434,28 @@ export class Reef {
       ctx.strokeStyle = depth > 2 ? c.color : shade(c.color, 0.34);
       ctx.stroke();
       if (depth <= 2) {
+        // A live branch coral is a city of tiny polyps. Each tip carries a
+        // pale crown of tentacles, and they wave on their own phase, so the
+        // whole head shimmers instead of being a painted stick.
         ctx.beginPath();
-        ctx.arc(x2, y2, width * 0.62, 0, TAU);
-        ctx.fillStyle = shade(c.color, 0.5);
+        ctx.arc(x2, y2, width * 0.7, 0, TAU);
+        ctx.fillStyle = shade(c.color, 0.45);
+        ctx.fill();
+        const crown = 0.6 + 0.4 * Math.sin(t * 1.4 + x2 * 0.05 + y2 * 0.02);
+        ctx.beginPath();
+        for (let p = 0; p < 5; p++) {
+          const pa = -Math.PI * 0.9 + (p / 4) * Math.PI * 0.8 + Math.sin(t * 0.9 + p + x2 * 0.02) * 0.16;
+          const pr = width * (0.9 + 0.35 * crown);
+          ctx.moveTo(x2, y2);
+          ctx.lineTo(x2 + Math.cos(pa) * pr, y2 + Math.sin(pa) * pr);
+        }
+        ctx.strokeStyle = shade(c.color, 0.62);
+        ctx.lineWidth = Math.max(0.4, width * 0.22);
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x2, y2, Math.max(0.5, width * 0.24), 0, TAU);
+        ctx.fillStyle = 'rgba(255, 246, 226, 0.7)';
         ctx.fill();
         return;
       }
@@ -472,7 +491,9 @@ export class Reef {
     const ends = [];
     for (let i = 0; i < N; i++) {
       const k = i / (N - 1) - 0.5;
-      const a = -Math.PI / 2 + k * 2.05;
+      // Each branch flexes a fraction behind its neighbour, so a current runs
+      // across the fan instead of swinging the whole thing like a banner.
+      const a = -Math.PI / 2 + k * 2.05 + Math.sin(t * 0.85 + i * 0.42 + c.phase) * 0.035;
       const len = R * (0.74 + 0.26 * Math.cos(k * 2.3));
       const x2 = Math.cos(a) * len;
       const y2 = -R * 0.2 + Math.sin(a) * len;
@@ -498,12 +519,13 @@ export class Reef {
       ctx.stroke();
     }
 
-    for (const [x, y] of ends) {
+    ends.forEach(([x, y], i) => {
+      const pulse = 0.85 + 0.15 * Math.sin(t * 1.5 + i * 0.8 + c.phase);
       ctx.beginPath();
-      ctx.arc(x, y, 2.2 * s, 0, TAU);
+      ctx.arc(x, y, 2.2 * s * pulse, 0, TAU);
       ctx.fillStyle = shade(c.color, 0.45);
       ctx.fill();
-    }
+    });
     ctx.restore();
   }
 
@@ -541,6 +563,28 @@ export class Reef {
       ctx.ellipse(x, top, tb.r * 0.58 * s, tb.r * 0.24 * s, 0, 0, TAU);
       ctx.fillStyle = 'rgba(34, 18, 10, 0.62)';
       ctx.fill();
+
+      // A crown of feeding tentacles at the mouth of the tube: a tube coral is
+      // an animal with a feathery head, not a pipe with a hole in it.
+      ctx.beginPath();
+      const crownN = 7;
+      for (let p = 0; p < crownN; p++) {
+        const pa =
+          -Math.PI * 0.92 + (p / (crownN - 1)) * Math.PI * 0.84 +
+          Math.sin(t * 1.25 + tb.dx * 0.18 + p * 0.9 + c.phase) * 0.1;
+        const pr = tb.r * s * (1.25 + 0.22 * Math.sin(t * 1.3 + p * 1.7));
+        ctx.moveTo(x, top - tb.r * s * 0.12);
+        ctx.quadraticCurveTo(
+          x + Math.cos(pa) * pr * 0.5,
+          top - tb.r * s * 0.12 + Math.sin(pa) * pr * 0.7,
+          x + Math.cos(pa) * pr,
+          top - tb.r * s * 0.12 + Math.sin(pa) * pr
+        );
+      }
+      ctx.strokeStyle = shade(c.color, 0.5);
+      ctx.lineWidth = Math.max(0.5, tb.r * 0.15 * s);
+      ctx.lineCap = 'round';
+      ctx.stroke();
     }
   }
 
@@ -565,41 +609,219 @@ export class Reef {
     }
   }
 
+  // A sea anemone is the most obviously alive thing on a reef, and the least
+  // like a plant. The column swells and settles on a slow breath, the oral disc
+  // lifts with it, the mouth opens as the crown relaxes, and the tentacles bend
+  // from their bases on a wave that travels around the ring rather than all
+  // swaying together. Three ranks give the crown depth, so it reads as a dome
+  // of tentacles and not a fringe.
   drawAnemone(ctx, t) {
     const { x, y, sx } = this.anemone;
     if (!sx) return;
 
+    // 0.75 and 1.5 are a 2:1 pair, so an 8.4 s breath and two tentacle waves
+    // make one closed cycle. A cycle strip can then loop without a seam.
+    const breath = 0.5 + 0.5 * Math.sin(t * 0.75 - 0.8);
+    const swell = 1 + Math.sin(t * 0.75) * 0.04;
+    const lift = sx * 0.4 * swell;
+    const discW = sx * 0.5 * (1 - breath * 0.12);
+    const discY = y - lift;
+
+    ctx.save();
+
+    // The foot sits in the sand and the column is a tapered barrel above it,
+    // widest at the pedal disc.
     ctx.beginPath();
-    ctx.ellipse(x, y, sx * 0.72, sx * 0.26, 0, 0, TAU);
-    const base = ctx.createLinearGradient(x, y - sx * 0.4, x, y + sx * 0.3);
-    base.addColorStop(0, '#b3f2cf');
-    base.addColorStop(1, '#31795e');
-    ctx.fillStyle = base;
+    ctx.ellipse(x, y + sx * 0.04, sx * 0.88, sx * 0.2 * swell, 0, 0, TAU);
+    ctx.fillStyle = 'rgba(4, 20, 24, 0.3)';
     ctx.fill();
 
-    const N = 29;
-    for (let i = 0; i < N; i++) {
-      const k = i / (N - 1);
-      const ox = x + (k - 0.5) * sx * 1.35;
-      const lift = Math.sin(k * Math.PI) * sx * 0.26;
-      const sway = Math.sin(t * 1.35 + i * 0.68) * sx * 0.12;
-      const len = sx * (0.38 + 0.5 * Math.sin(k * Math.PI));
-      const tipX = ox + sway + (k - 0.5) * sx * 0.24;
-      const tipY = y - lift - len;
-
+    const column = () => {
       ctx.beginPath();
-      ctx.moveTo(ox, y - sx * 0.06);
-      ctx.quadraticCurveTo(ox + sway * 0.6, (y + tipY) / 2, tipX, tipY);
-      ctx.strokeStyle = i % 3 === 0 ? 'rgba(226, 253, 236, 0.95)' : 'rgba(141, 226, 178, 0.9)';
-      ctx.lineWidth = Math.max(2, sx * 0.075);
+      ctx.moveTo(x - sx * 0.54 * swell, y);
+      ctx.bezierCurveTo(x - sx * 0.58, y - lift * 0.5, x - sx * 0.46, y - lift * 0.84, x - discW * 0.86, discY);
+      ctx.lineTo(x + discW * 0.86, discY);
+      ctx.bezierCurveTo(x + sx * 0.46, y - lift * 0.84, x + sx * 0.58, y - lift * 0.5, x + sx * 0.54 * swell, y);
+      ctx.closePath();
+    };
+
+    column();
+    const col = ctx.createLinearGradient(x - sx * 0.54, 0, x + sx * 0.54, 0);
+    col.addColorStop(0, '#2d6f56');
+    col.addColorStop(0.3, '#66b78c');
+    col.addColorStop(0.62, '#a0e4b7');
+    col.addColorStop(1, '#357b5f');
+    ctx.fillStyle = col;
+    ctx.fill();
+
+    // Vertical muscle ridges and a pale pedal disc, clipped to the column.
+    ctx.save();
+    column();
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(36, 94, 72, 0.26)';
+    ctx.lineWidth = Math.max(0.6, sx * 0.011);
+    ctx.beginPath();
+    for (let i = 1; i < 7; i++) {
+      const k = i / 7;
+      const bx = x - sx * 0.5 * swell + k * sx * 1.0 * swell;
+      ctx.moveTo(bx, y - sx * 0.02);
+      ctx.quadraticCurveTo(
+        bx + Math.sin(i * 1.7) * sx * 0.03,
+        y - lift * 0.52,
+        x + (k - 0.5) * discW * 1.72,
+        discY + sx * 0.02
+      );
+    }
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(x, y - sx * 0.03, sx * 0.47 * swell, sx * 0.075, 0, 0, TAU);
+    ctx.fillStyle = 'rgba(214, 255, 229, 0.12)';
+    ctx.fill();
+    ctx.restore();
+
+    // The oral disc: a pale ring the tentacles grow out of, with the mouth at
+    // its centre. It lifts and narrows as the animal contracts.
+    const disc = ctx.createRadialGradient(
+      x - sx * 0.12,
+      discY - sx * 0.03,
+      sx * 0.02,
+      x,
+      discY,
+      discW * 1.15
+    );
+    disc.addColorStop(0, '#e6d7e2');
+    disc.addColorStop(0.42, '#d1f0d9');
+    disc.addColorStop(1, '#79c096');
+    ctx.beginPath();
+    ctx.ellipse(x, discY, discW, sx * 0.14, 0, 0, TAU);
+    ctx.fillStyle = disc;
+    ctx.fill();
+
+    const gape = 0.3 + 0.7 * (1 - breath);
+    ctx.beginPath();
+    ctx.ellipse(x, discY + sx * 0.004, sx * 0.075 * gape, sx * 0.026 * gape, 0, 0, TAU);
+    ctx.fillStyle = 'rgba(86, 50, 66, 0.45)';
+    ctx.fill();
+
+    // One ring of tentacles. `k` runs across the crown, so the outer ones lean
+    // out and the middle ones stand up, the way they do on a real anemone.
+    const ring = (n, spread, len, width, offset, tones, tipTone, swayAmt, baseShift = 0) => {
+      const grad = ctx.createLinearGradient(0, discY, 0, discY - len * 1.2);
+      grad.addColorStop(0, tones[0]);
+      grad.addColorStop(0.55, tones[1]);
+      grad.addColorStop(1, tones[2]);
+      // The whole ring is stroked as one path, not one path per tentacle. At
+      // this size a ring is a hundred draw calls the other way, and the tank
+      // is already close to its frame budget.
+      const arms = [];
+      for (let i = 0; i < n; i++) {
+        const k = n === 1 ? 0 : (i / (n - 1)) * 2 - 1;
+        const side = k >= 0 ? 1 : -1;
+        const baseX = x + k * spread * 0.5 + Math.sin(i * 2.4 + offset) * spread * 0.012;
+        const baseY =
+          discY - Math.sqrt(Math.max(0, 1 - k * k)) * sx * 0.022 + baseShift;
+        const ph = t * 1.5 + i * 0.57 + offset;
+        // Lengths vary a little from tentacle to tentacle, so the margin is a
+        // soft, uneven dome instead of a cut edge.
+        const lenK =
+          len *
+          (0.72 + 0.28 * Math.cos(k * 1.45)) *
+          (1 - breath * 0.14) *
+          (0.92 + 0.1 * Math.sin(i * 2.7 + offset * 1.6));
+        const bend = Math.sin(ph) * swayAmt;
+        const lag = Math.sin(ph - 1.05) * swayAmt * 0.7;
+        // The outer tentacles lean out over the disc and the middle ones stand
+        // up, so the crown is a dome of arches rather than a tuft of grass.
+        const tipX = baseX + side * lenK * (0.6 + 0.3 * Math.abs(k)) + bend;
+        const tipY = baseY - lenK * (0.58 + 0.16 * Math.cos(k * 2.1)) - Math.abs(lag) * 0.12;
+        const ctrlX = baseX + (tipX - baseX) * 0.5 + lag * 0.5;
+        const ctrlY = baseY - lenK * 0.64;
+
+        arms.push({ baseX, baseY, ctrlX, ctrlY, tipX, tipY });
+      }
+
+      // Tentacles are fingers, not blades: a thick round-tipped stroke that
+      // arches off the disc reads as one, where a tapering leaf reads as a
+      // shoot of grass. A thin lit edge along the upper side gives the tube a
+      // round cross-section.
+      ctx.beginPath();
+      for (const a of arms) {
+        ctx.moveTo(a.baseX, a.baseY);
+        ctx.quadraticCurveTo(a.ctrlX, a.ctrlY, a.tipX, a.tipY);
+      }
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = Math.max(1.1, width * 1.12);
       ctx.lineCap = 'round';
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(tipX, tipY, Math.max(1.6, sx * 0.045), 0, TAU);
-      ctx.fillStyle = i % 2 ? '#f9c6d8' : '#ffe3ed';
+      for (const a of arms) {
+        ctx.moveTo(a.baseX + width * 0.18, a.baseY - width * 0.3);
+        ctx.quadraticCurveTo(a.ctrlX + width * 0.15, a.ctrlY - width * 0.3, a.tipX, a.tipY);
+      }
+      ctx.strokeStyle = 'rgba(236, 255, 240, 0.2)';
+      ctx.lineWidth = Math.max(0.35, width * 0.32);
+      ctx.stroke();
+
+      // The tip is the thinnest part of the tentacle, so it is the palest: a
+      // small bead of colour where the light gets through. One path, one fill.
+      ctx.beginPath();
+      for (const a of arms) {
+        const r = Math.max(0.55, width * 0.34);
+        ctx.moveTo(a.tipX + r, a.tipY);
+        ctx.arc(a.tipX, a.tipY, r, 0, TAU);
+      }
+      ctx.fillStyle = tipTone;
       ctx.fill();
-    }
+    };
+
+    // Three ranks, which is what gives a crown depth instead of one flat fan:
+    // a dark rank rising behind the disc, the long main dome, and a short near
+    // rank in front that projects towards the viewer. Real anemones are a dome
+    // seen into, not a fringe seen through.
+    ring(
+      9,
+      sx * 1.02,
+      sx * 0.62,
+      sx * 0.04,
+      2.1,
+      ['rgba(42, 106, 78, 0.94)', 'rgba(90, 160, 118, 0.88)', 'rgba(154, 212, 170, 0.6)'],
+      'rgba(244, 190, 208, 0.82)',
+      sx * 0.08,
+      -sx * 0.035
+    );
+    ring(
+      21,
+      sx * 1.3,
+      sx * 0.8,
+      sx * 0.05,
+      0,
+      ['rgba(88, 168, 126, 0.96)', 'rgba(158, 222, 174, 0.84)', 'rgba(204, 246, 204, 0.52)'],
+      'rgba(255, 210, 228, 0.92)',
+      sx * 0.11,
+      0
+    );
+    ring(
+      9,
+      sx * 0.86,
+      sx * 0.46,
+      sx * 0.062,
+      1.35,
+      ['rgba(108, 188, 140, 0.95)', 'rgba(176, 230, 186, 0.88)', 'rgba(230, 252, 222, 0.6)'],
+      'rgba(255, 202, 222, 0.94)',
+      sx * 0.06,
+      sx * 0.05
+    );
+
+    // A breath of shade where the crown leaves the column, so the tentacles are
+    // rooted in the animal and not floating over it.
+    const root = ctx.createLinearGradient(0, discY - sx * 0.06, 0, discY + sx * 0.09);
+    root.addColorStop(0, 'rgba(30, 80, 60, 0)');
+    root.addColorStop(1, 'rgba(30, 80, 60, 0.16)');
+    ctx.fillStyle = root;
+    ctx.fillRect(x - discW * 1.2, discY - sx * 0.06, discW * 2.4, sx * 0.15);
+
+    ctx.restore();
   }
 
   drawBackground(ctx, t) {

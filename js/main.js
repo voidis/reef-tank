@@ -1,5 +1,15 @@
-import { Fish } from "./fish.js";
-import { Reef } from "./reef.js";
+import { SceneReef } from "./scene-reef.js";
+import { FreshReef } from "./scene-fresh.js";
+import { RealFish } from "./fish-render.js";
+import { PREY, PreyFish, preyFor } from "./prey.js";
+import { envOf, loadSettings, saveSettings } from "./settings.js";
+import { SPECIES, catalogueFor } from "./species.js";
+import { mountUI } from "./ui.js";
+import { hitTest, moveTo } from "./decor.js";
+import { paintTank } from "./paint.js";
+import { renderStill, stillBytes } from "./still.js";
+import { CRITTERS, CRITTER_ORDER, buildPerches, createCritter } from "./critters.js";
+import { catchUp, noteDecor, noteFeed, tick as tickCare } from "./care.js";
 
 const TAU = Math.PI * 2;
 const canvas = document.getElementById("tank");
@@ -9,9 +19,39 @@ const hint = document.getElementById("hint");
 const TAP_MS = 220; // a press released sooner than this counts as a tap (feed)
 const TAP_SLOP = 10; // ...if it also stayed within this many pixels
 const MAX_PELLETS = 90; // ceiling so repeated tapping cannot flood the tank
-const SCARE_RADIUS = 158;
 
-const reef = new Reef();
+const settings = loadSettings();
+
+// Fresh water gets its own scene painter; the reef keeps the coral one. The
+// theme follows the preset, so a tannin creek stays tea-coloured.
+function makeScene() {
+  if (settings.ecosystem === "fresh") {
+    const scene = new FreshReef();
+    const preset = envOf(settings);
+    if (preset && preset.theme) scene.setTheme(preset.theme);
+    return scene;
+  }
+  return new SceneReef();
+}
+
+let reef = makeScene();
+const catalogue = () => catalogueFor(settings.ecosystem);
+
+// Switching water type swaps the scene, the fish, the scenery and the crew.
+function rebuildScene() {
+  reef = makeScene();
+  state.w = 0;
+  state.h = 0;
+  state.dpr = 0;
+  state.fish.length = 0;
+  state.prey.length = 0;
+  resize();
+  populate();
+  syncCrew();
+  applyEffects();
+  rebuildPerches();
+  state.lure = null;
+}
 const state = {
   w: 0,
   h: 0,
@@ -19,12 +59,36 @@ const state = {
   t: 0,
   interacted: false,
   fish: [],
+  // Baitfish are separate from the keeper's stock: they are food, not a
+  // species count, and cannot be selected away in the panel.
+  prey: [],
+  preyRespawnIn: PREY.salt.respawn,
+  critters: [],
+  perches: [],
   pellets: [],
   crumbs: [],
   rings: [],
   pointers: new Map(),
   scare: [],
+  drag: null,
+  settings,
+  care: settings.care,
+  lure: null,
+  // One drifting anchor per shoaling species, so the fish of one species stay
+  // together and different species keep to different stretches of the tank.
+  shoals: {},
+  saveIn: 0,
+  uiIn: 0,
+  exporting: false,
 };
+window.__tank = state;
+
+// Hunger and mood keep changing while the tank runs, so the tank saves itself
+// now and then rather than only when you touch the panel.
+function persist() {
+  settings.care.savedAt = Date.now();
+  saveSettings(settings);
+}
 
 function markInteracted() {
   if (state.interacted) return;
@@ -33,6 +97,50 @@ function markInteracted() {
 }
 
 const sizeScaleFor = (w) => Math.max(0.6, Math.min(1, w / 900));
+
+// Bubbles, marine snow, plants and the light shafts are rebuilt from the
+// settings every time the window or the panel changes, so switching them off
+// leaves nothing drifting in the cached background.
+function applyEffects() {
+  const { w, h } = state;
+
+  reef.bubbles.length = 0;
+  if (settings.effects.bubbles) {
+    for (let i = 0; i < 16; i++) {
+      reef.bubbles.push({
+        x: w * (0.05 + Math.random() * 0.9),
+        y: reef.sandTop - Math.random() * h * 0.5,
+        r: 1 + Math.random() * 2.4,
+        sp: 24 + Math.random() * 42,
+        ph: Math.random() * TAU,
+        wob: 8 + Math.random() * 18,
+        delay: Math.random() * 4,
+      });
+    }
+  }
+
+  reef.snow.length = 0;
+  if (settings.effects.snow) {
+    for (let i = 0; i < 80; i++) {
+      reef.snow.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: 0.5 + Math.random() * 1.3,
+        sp: 3 + Math.random() * 9,
+        ph: Math.random() * TAU,
+        drift: -5 + Math.random() * 12,
+      });
+    }
+  }
+
+  if (!settings.effects.grass) reef.grass = [];
+
+  if (settings.effects.shafts) {
+    if (!reef.shaftLayers) reef.buildShafts();
+  } else {
+    reef.shaftLayers = null;
+  }
+}
 
 function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -53,40 +161,213 @@ function resize() {
   state.dpr = dpr;
 
   reef.layout(w, h);
+  applyEffects();
+  rebuildPerches();
 
-  const sizeScale = sizeScaleFor(w);
+  const sizeScale = sizeScaleFor(w) * settings.fish.size;
   for (const f of state.fish) {
     f.x = (f.x / oldW) * w;
     f.y = (f.y / oldH) * h;
     f.length = f.baseLength * sizeScale;
   }
+  for (const p of state.prey) {
+    p.x = (p.x / oldW) * w;
+    p.y = (p.y / oldH) * h;
+    p.length = p.baseLength * sizeScale * (p.preyScale || 1);
+    p.setSpeed(settings.fish.speed);
+  }
+
+  // The crew walks on the sand, which just moved, so they start walking again
+  // from their new spot instead of hanging in mid water.
+  for (const c of state.critters) c.reset(reef, oldW, w);
+}
+
+function countOf(key) {
+  return Math.max(0, Math.min(SPECIES[key].max, Math.round(settings.fish.stock[key] || 0)));
+}
+
+// One species at a time, so a swap or a stepper only rebuilds the fish whose
+// species actually changed and every other fish keeps swimming where it is.
+function spawnSpecies(key, count, sizeScale) {
+  const { w, h } = state;
+  const home = reef.anemone;
+  const species = SPECIES[key];
+
+  for (let i = 0; i < count; i++) {
+    let x;
+    let y;
+    let z;
+
+    if (species.behavior === "clown") {
+      const pair = Math.floor(i / 2);
+      const side = i % 2 === 0 ? -1 : 1;
+      x = home.x + side * home.sx * (1.9 + pair * 0.9);
+      y = home.y - home.sx * (1.5 + pair * 0.55) + (Math.random() - 0.5) * 24;
+      z = 0.86 + Math.random() * 0.12;
+    } else if (species.behavior === "school") {
+      const a = (i / Math.max(1, count)) * TAU * 1.9;
+      const r = 60 + Math.random() * 210;
+      x = Math.min(w - 80, Math.max(80, w * 0.55 + Math.cos(a) * r));
+      y = Math.max(70, h * 0.34 + Math.sin(a) * r * 0.7);
+      z = 0.35 + Math.random() * 0.65;
+    } else {
+      x = 90 + Math.random() * Math.max(1, w - 180);
+      y = 80 + Math.random() * Math.max(1, reef.sandTop - 160);
+      z = 0.45 + Math.random() * 0.55;
+    }
+
+    state.fish.push(new RealFish(key, x, y, z, sizeScale, settings.fish));
+  }
 }
 
 function populate() {
-  const { w, h } = state;
-  const home = reef.anemone;
-  // Keep fish proportionate to the tank on narrow screens, where a full-size
-  // clownfish would dominate the frame.
-  const sizeScale = sizeScaleFor(w);
+  const sizeScale = sizeScaleFor(state.w) * settings.fish.size;
+  state.fish.length = 0;
+  for (const key of catalogue()) {
+    const count = countOf(key);
+    if (count) spawnSpecies(key, count, sizeScale);
+  }
+  rebuildShoals();
+  resetPrey();
+}
 
-  state.fish.push(new Fish("clown", home.x - home.sx * 1.9, home.y - home.sx * 1.5, 0.95, sizeScale));
-  state.fish.push(new Fish("clown", home.x + home.sx * 1.9, home.y - home.sx * 1.0, 0.9, sizeScale));
+// A stable number per species name, 0..1, so a shoal's home is the same on
+// every rebuild instead of jumping when the tank restocks.
+function seedOf(key) {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 10000) / 10000;
+}
 
-  const count = w < 640 ? 9 : 14;
-  const cx = w * 0.55;
-  const cy = h * 0.34;
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * TAU * 1.9;
-    const r = 60 + Math.random() * 210;
-    state.fish.push(
-      new Fish(
-        "chromis",
-        Math.min(w - 80, Math.max(80, cx + Math.cos(a) * r)),
-        Math.max(70, cy + Math.sin(a) * r * 0.7),
-        0.35 + Math.random() * 0.65,
-        sizeScale
-      )
-    );
+function rebuildShoals() {
+  state.shoals = {};
+  const keys = [];
+  for (const f of state.fish) {
+    if (f.kind === "chromis" && !state.shoals[f.species] && !keys.includes(f.species)) {
+      keys.push(f.species);
+    }
+  }
+  // The species share the tank in a grid instead of drawing a spot each, so
+  // two shoals cannot land on top of one another.
+  const cols = Math.max(1, Math.ceil(Math.sqrt(keys.length)));
+  const rows = Math.max(1, Math.ceil(keys.length / cols));
+  keys.forEach((key, i) => {
+    const h = seedOf(key);
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    state.shoals[key] = {
+      fx: 0.14 + ((col + 0.5) / cols) * 0.72 + (h - 0.5) * 0.06,
+      fy: 0.2 + ((row + 0.5) / rows) * 0.34 + (((h * 7.31) % 1) - 0.5) * 0.05,
+      phase: h * TAU,
+      swayX: 0.04 + ((h * 3.7) % 1) * 0.04,
+      swayY: 0.02 + ((h * 5.3) % 1) * 0.03,
+    };
+  });
+}
+
+// The anchors for this frame. They only sway: a shoal's patch of the tank is
+// fixed, so the fish keep a home without swimming to one moving point.
+function schoolsNow(t) {
+  const out = {};
+  for (const key in state.shoals) {
+    const s = state.shoals[key];
+    out[key] = {
+      x: state.w * (s.fx + Math.sin(t * 0.06 + s.phase) * s.swayX),
+      y: state.h * (s.fy + Math.cos(t * 0.045 + s.phase * 1.3) * s.swayY),
+    };
+  }
+  return out;
+}
+
+// Baitfish spawn away from any piscivore already in the tank, so a new school
+// does not appear inside a lionfish's mouth. They are deliberately not saved:
+// a fresh session starts with a full school again.
+function spawnPrey() {
+  const cfg = preyFor(settings.ecosystem);
+  const sizeScale = sizeScaleFor(state.w) * settings.fish.size * cfg.scale;
+  const predators = state.fish.filter((f) => f.predator);
+  let x = 80;
+  let y = 100;
+  for (let tries = 0; tries < 12; tries++) {
+    x = 70 + Math.random() * Math.max(1, state.w - 140);
+    y = 90 + Math.random() * Math.max(1, reef.sandTop - 180);
+    if (predators.every((p) => Math.hypot(p.x - x, p.y - y) > 130)) break;
+  }
+  const z = 0.58 + Math.random() * 0.3;
+  const prey = new PreyFish(cfg.key, x, y, z, sizeScale, settings.fish);
+  prey.preyScale = cfg.scale;
+  state.prey.push(prey);
+}
+
+function resetPrey() {
+  const cfg = preyFor(settings.ecosystem);
+  state.prey.length = 0;
+  for (let i = 0; i < cfg.target; i++) spawnPrey();
+  state.preyRespawnIn = cfg.respawn;
+}
+
+function preyEaten(prey) {
+  crumbBurst(prey);
+  state.rings.push({ x: prey.x, y: prey.y, age: 0 });
+  // A replacement arrives about a minute after the first fish is taken, not
+  // instantly: the school has to stay worth watching.
+  const cfg = preyFor(settings.ecosystem);
+  state.preyRespawnIn = Math.min(state.preyRespawnIn, cfg.respawn);
+}
+
+function restock(keys) {
+  const sizeScale = sizeScaleFor(state.w) * settings.fish.size;
+  const list = (keys && keys.length ? keys : catalogue()).filter((key) => SPECIES[key]);
+  const dropped = new Set(list);
+
+  state.fish = state.fish.filter((fish) => !dropped.has(fish.species));
+  for (const key of list) {
+    const count = countOf(key);
+    if (count) spawnSpecies(key, count, sizeScale);
+  }
+  rebuildShoals();
+}
+
+// Everything the crew can stand on: the reef's own rocks and corals plus the
+// pieces in the settings, so dragging a rock carries anyone perched on it.
+function rebuildPerches() {
+  state.perches = buildPerches(reef, settings.decor);
+}
+
+// Same idea for the clean-up crew: only the kinds whose count changed are
+// added or removed, so the others keep walking where they are.
+function crewCountOf(kind) {
+  return Math.max(0, Math.min(CRITTERS[kind].max, Math.round(settings.crew[kind] || 0)));
+}
+
+function syncCrew(kinds) {
+  const list = (kinds && kinds.length ? kinds : CRITTER_ORDER).filter((kind) => CRITTERS[kind]);
+  for (const kind of list) {
+    const want = crewCountOf(kind);
+    const have = state.critters.filter((c) => c.kind === kind);
+    if (have.length > want) {
+      const drop = new Set(have.slice(0, have.length - want));
+      state.critters = state.critters.filter((c) => !drop.has(c));
+    } else {
+      for (let i = have.length; i < want; i++) {
+        const critter = createCritter(kind);
+        critter.land(reef, state.w);
+        state.critters.push(critter);
+      }
+    }
+  }
+}
+
+// Size and speed are applied in place so nudging a slider never moves a fish.
+function tune() {
+  const sizeScale = sizeScaleFor(state.w) * settings.fish.size;
+  for (const f of state.fish) {
+    f.length = f.baseLength * sizeScale;
+    f.setSpeed(settings.fish.speed);
+  }
+  for (const p of state.prey) {
+    p.length = p.baseLength * sizeScale * (p.preyScale || 1);
+    p.setSpeed(settings.fish.speed);
   }
 }
 
@@ -109,6 +390,14 @@ function feedAt(x, y) {
     });
   }
   state.rings.push({ x, y, age: 0 });
+
+  // The pinch is a signal as well as a handful of pellets: the clean-up crew
+  // drop whatever they are doing and run for it, and the hunger meter moves.
+  state.lure = { id: (state.lure ? state.lure.id + 1 : 1), x, y };
+  // One tap is one feeding, however many pellets it scatters: counting each
+  // pellet would empty the hunger meter and foul the water in a single click.
+  noteFeed(settings.care, 1);
+
   for (const f of state.fish) f.panic *= 0.45;
   markInteracted();
 }
@@ -162,6 +451,11 @@ function updateCrumbs(dt) {
 
 function update(dt, now) {
   state.t += dt;
+  state.care = settings.care;
+  tickCare(settings.care, dt, {
+    fishCount: state.fish.length,
+    decorCount: settings.decor.length,
+  });
 
   state.scare.length = 0;
   for (const p of state.pointers.values()) {
@@ -175,20 +469,79 @@ function update(dt, now) {
     w: state.w,
     sandTop: reef.sandTop,
     fish: state.fish,
+    prey: state.prey,
     pellets: state.pellets,
     scare: state.scare,
     home: reef.anemone,
+    schools: schoolsNow(t),
     school: {
       x: state.w * (0.52 + Math.sin(t * 0.07) * 0.22 + Math.sin(t * 0.031 + 2) * 0.07),
       y: state.h * (0.36 + Math.sin(t * 0.052 + 1.4) * 0.13),
     },
     onEat: crumbBurst,
+    onPreyEaten: preyEaten,
+    hunger: settings.care.hunger,
   };
 
-  for (const f of state.fish) f.update(dt, world);
+  const drift = settings.water.current * 55;
+  for (const f of state.fish) {
+    f.update(dt, world);
+    if (drift) f.x += drift * dt * (0.4 + f.z * 0.6);
+  }
+
+  // The bait school turns as a group and runs from the nearest predator. It
+  // uses the same body, gill and fin painters as every other fish.
+  const predators = state.fish.filter((f) => f.predator);
+  let px = 0;
+  let py = 0;
+  let pn = 0;
+  for (const p of state.prey) {
+    if (p.eaten) continue;
+    px += p.x;
+    py += p.y;
+    pn++;
+  }
+  const preyWorld = {
+    w: state.w,
+    sandTop: reef.sandTop,
+    predators,
+    prey: state.prey,
+    school: {
+      x: pn ? px / pn + Math.sin(t * 0.23) * 26 : state.w * 0.5,
+      y: pn ? py / pn + Math.cos(t * 0.19) * 18 : state.h * 0.45,
+    },
+  };
+  for (const p of state.prey) {
+    if (!p.eaten) p.update(dt, preyWorld);
+  }
+  state.prey = state.prey.filter((p) => !p.eaten);
+
+  // The bait school returns about a minute after it is thinned: fill every
+  // missing place at once, not one fish per minute, so a hungry predator cannot
+  // leave the tank empty for several minutes.
+  const preyCfg = preyFor(settings.ecosystem);
+  if (state.prey.length < preyCfg.target) {
+    state.preyRespawnIn -= dt;
+    if (state.preyRespawnIn <= 0) {
+      const missing = preyCfg.target - state.prey.length;
+      for (let i = 0; i < missing; i++) spawnPrey();
+      state.preyRespawnIn = preyCfg.respawn;
+    }
+  } else {
+    state.preyRespawnIn = preyCfg.respawn;
+  }
 
   updatePellets(dt);
   updateCrumbs(dt);
+
+  const critterWorld = {
+    reef,
+    perches: state.perches,
+    pellets: state.pellets,
+    lure: state.lure,
+    w: state.w,
+  };
+  for (const c of state.critters) c.update(dt, critterWorld);
 
   for (let i = state.rings.length - 1; i >= 0; i--) {
     state.rings[i].age += dt;
@@ -198,80 +551,87 @@ function update(dt, now) {
   reef.update(dt);
 }
 
-function drawPellets() {
-  for (const p of state.pellets) {
-    const fade = p.age > 18 ? Math.max(0, 1 - (p.age - 18) / 6) : 1;
-    const alpha = (p.resting ? 0.6 : 1) * fade;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 6, 0, TAU);
-    ctx.fillStyle = `rgba(255, 186, 112, ${0.16 * alpha})`;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 3.1, 0, TAU);
-    ctx.fillStyle = `rgba(247, 191, 121, ${alpha})`;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(p.x - 0.8, p.y - 0.9, 1.2, 0, TAU);
-    ctx.fillStyle = `rgba(255, 244, 222, ${0.8 * alpha})`;
-    ctx.fill();
-  }
-}
-
-function drawCrumbs() {
-  for (const c of state.crumbs) {
-    const a = 1 - c.life / c.max;
-    ctx.beginPath();
-    ctx.arc(c.x, c.y, 1.6 * a + 0.4, 0, TAU);
-    ctx.fillStyle = `rgba(250, 210, 160, ${0.7 * a})`;
-    ctx.fill();
-  }
-}
-
-function drawRings() {
-  for (const r of state.rings) {
-    const k = r.age / 0.55;
-    ctx.beginPath();
-    ctx.arc(r.x, r.y, 8 + k * 92, 0, TAU);
-    ctx.strokeStyle = `rgba(255, 214, 168, ${0.4 * (1 - k)})`;
-    ctx.lineWidth = 2.4 * (1 - k) + 0.4;
-    ctx.stroke();
-  }
-}
-
-function drawScare() {
-  for (const s of state.scare) {
-    const R = SCARE_RADIUS;
-    const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, R);
-    g.addColorStop(0, "rgba(176, 238, 255, 0.11)");
-    g.addColorStop(0.65, "rgba(176, 238, 255, 0.045)");
-    g.addColorStop(1, "rgba(176, 238, 255, 0)");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, R, 0, TAU);
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, R * 0.72, 0, TAU);
-    ctx.strokeStyle = "rgba(196, 244, 255, 0.1)";
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-  }
+// The plain snapshot of the tank that the live loop and a still export both
+// paint from; they only differ in the surface they are painted on.
+function frameView() {
+  return {
+    reef,
+    fish: state.fish,
+    prey: state.prey,
+    critters: state.critters,
+    decor: settings.decor,
+    effects: settings.effects,
+    care: state.care,
+    pellets: state.pellets,
+    crumbs: state.crumbs,
+    rings: state.rings,
+    scare: state.scare,
+    t: state.t,
+    w: state.w,
+    h: state.h,
+    env: envOf(settings),
+  };
 }
 
 function render() {
-  reef.drawBackground(ctx, state.t);
-
-  drawPellets();
-
   state.fish.sort((a, b) => a.z - b.z);
-  for (const f of state.fish) f.draw(ctx);
-
-  drawCrumbs();
-  drawScare();
-  drawRings();
-
-  reef.drawFront(ctx, state.t);
+  paintTank(ctx, frameView());
 }
+
+// A genuine 8K still, not an upscaled screenshot: the same frame is repainted
+// at 7680 px with the scenery rebuilt and denser scale work, then handed to
+// the desktop bridge, which owns the save dialog and the write.
+async function saveStill() {
+  if (!state.w || !state.h) return { ok: false, message: "no tank yet" };
+  if (state.exporting) return { ok: false, message: "already saving" };
+  state.exporting = true;
+  try {
+    // Painting 37 megapixels blocks the loop for about a second, so let the
+    // panel's "painting 8K…" label actually reach the screen first.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const still = renderStill(frameView());
+    let bytes;
+    try {
+      bytes = await stillBytes(still);
+    } finally {
+      // 37 megapixels of canvas is ~150 MB of GPU memory, and the dialog can
+      // sit open for as long as the reader likes: keep the PNG, drop the
+      // canvas — and drop it here too when encoding throws.
+      still.canvas.width = 0;
+      still.canvas.height = 0;
+    }
+    const name = `reef-tank-${still.width}x${still.height}.png`;
+    let saved;
+    if (window.reef && window.reef.saveStill) {
+      saved = await window.reef.saveStill(bytes, name);
+    } else {
+      // Plain-browser fallback; the desktop app always has the bridge.
+      const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      saved = { ok: true };
+    }
+    if (!saved || !saved.ok) {
+      return {
+        ok: false,
+        width: still.width,
+        height: still.height,
+        message: (saved && saved.message) || "not saved",
+      };
+    }
+    return { ok: true, width: still.width, height: still.height, path: saved.path };
+  } catch (error) {
+    console.error("still export failed", error);
+    return { ok: false, message: "export failed" };
+  } finally {
+    state.exporting = false;
+  }
+}
+
+state.saveStill = saveStill;
 
 let last = 0;
 function frame(now) {
@@ -280,6 +640,20 @@ function frame(now) {
   last = now;
   update(dt, now);
   render();
+
+  // Both of these run on their own clock, so the tank does not save or repaint
+  // the panel on every frame.
+  state.saveIn += dt;
+  if (state.saveIn >= 20) {
+    state.saveIn = 0;
+    persist();
+  }
+  state.uiIn += dt;
+  if (state.uiIn >= 0.5) {
+    state.uiIn = 0;
+    ui.refreshCare();
+  }
+
   requestAnimationFrame(frame);
 }
 
@@ -290,6 +664,28 @@ function localPoint(e) {
 
 canvas.addEventListener("pointerdown", (e) => {
   const p = localPoint(e);
+
+  // A decoration under the pointer takes the gesture, so you can pick one up
+  // and drop it somewhere else instead of feeding or stirring.
+  const grabbed = hitTest(settings.decor, reef, p.x, p.y);
+  if (grabbed) {
+    state.drag = {
+      item: grabbed,
+      dx: p.x - grabbed.x * state.w,
+      dy: p.y - (reef.sandTop + grabbed.dy),
+    };
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Capture can be refused for synthetic pointers; the window listeners
+      // still end the drag, so this is not fatal.
+    }
+    canvas.style.cursor = "grabbing";
+    if (e.cancelable) e.preventDefault();
+    markInteracted();
+    return;
+  }
+
   state.pointers.set(e.pointerId, { x: p.x, y: p.y, x0: p.x, y0: p.y, t0: performance.now() });
   try {
     canvas.setPointerCapture(e.pointerId);
@@ -302,17 +698,32 @@ canvas.addEventListener("pointerdown", (e) => {
 });
 
 canvas.addEventListener("pointermove", (e) => {
-  const p = state.pointers.get(e.pointerId);
-  if (!p) return;
   const pt = localPoint(e);
-  p.x = pt.x;
-  p.y = pt.y;
+  if (state.drag) {
+    moveTo(state.drag.item, reef, pt.x - state.drag.dx, pt.y - state.drag.dy);
+    return;
+  }
+
+  const p = state.pointers.get(e.pointerId);
+  if (p) {
+    p.x = pt.x;
+    p.y = pt.y;
+    return;
+  }
+
+  canvas.style.cursor = hitTest(settings.decor, reef, pt.x, pt.y) ? "grab" : "crosshair";
 });
 
-// Releases are handled on window: if the finger lifts outside the canvas (or
-// capture was refused), the press still ends instead of pinning a scare field
-// in the tank for the rest of the session.
 function releasePointer(e, canFeed) {
+  // Dropping a decoration is saved, and never counts as a tap to feed.
+  if (state.drag) {
+    state.drag = null;
+    canvas.style.cursor = "crosshair";
+    rebuildPerches();
+    persist();
+    return;
+  }
+
   const p = state.pointers.get(e.pointerId);
   if (!p) return;
   state.pointers.delete(e.pointerId);
@@ -331,14 +742,18 @@ function releasePointer(e, canFeed) {
 window.addEventListener("pointerup", (e) => releasePointer(e, true));
 window.addEventListener("pointercancel", (e) => releasePointer(e, false));
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-window.addEventListener("blur", () => state.pointers.clear());
-
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) state.pointers.clear();
+window.addEventListener("blur", () => {
+  state.pointers.clear();
+  state.drag = null;
+  canvas.style.cursor = "crosshair";
 });
 
-// Resizing rebuilds the cached background and light layers, so coalesce bursts
-// (mobile URL-bar scrolling fires resize continuously) into one rAF.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) return;
+  state.pointers.clear();
+  persist();
+});
+
 let resizeQueued = false;
 window.addEventListener("resize", () => {
   if (resizeQueued) return;
@@ -349,6 +764,37 @@ window.addEventListener("resize", () => {
   });
 });
 
+const ui = mountUI(settings, (kind, detail) => {
+  if (kind === "still") return saveStill();
+  if (kind === "populate") restock(detail && detail.species);
+  else if (kind === "tune") tune();
+  else if (kind === "env") {
+    if (reef.setTheme) reef.setTheme((envOf(settings).theme || "spring"));
+    applyEffects();
+  }
+  else if (kind === "crew") syncCrew(detail && detail.kinds);
+  else if (kind === "decor") {
+    rebuildPerches();
+    noteDecor(settings.care, settings.decor.length, state.fish.length);
+  } else if (kind === "feed") {
+    // The panel's Feed button drops a pinch in the middle of the water.
+    feedAt(state.w * 0.5, state.h * 0.32);
+  } else if (kind === "all") {
+    rebuildScene();
+  }
+  persist();
+});
+
 resize();
 populate();
+syncCrew();
+
+// Hours can pass between sessions, so the first tick is applied over the gap.
+catchUp(
+  settings.care,
+  (Date.now() - (settings.care.savedAt || Date.now())) / 1000,
+  { fishCount: state.fish.length, decorCount: settings.decor.length }
+);
+persist();
+
 requestAnimationFrame(frame);

@@ -61,10 +61,519 @@ body {
   transform: translateX(-50%) translateY(10px);
 }
 
-@media (max-width: 420px) {
-  .hint {
-    font-size: 12px;
-    gap: 0.4rem;
-    padding: 0.5rem 0.8rem;
+.gear {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(160, 235, 255, 0.2);
+  background: rgba(6, 26, 36, 0.55);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #d9f3fa;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.25s ease;
+}
+
+.gear:hover {
+  background: rgba(14, 52, 68, 0.72);
+}
+
+.gear[aria-expanded="true"] {
+  transform: rotate(45deg);
+  background: rgba(14, 52, 68, 0.82);
+}
+
+.panel {
+  position: fixed;
+  top: 62px;
+  right: 14px;
+  width: 300px;
+  max-height: calc(100% - 84px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(150, 230, 255, 0.16);
+  background: rgba(5, 22, 31, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  color: #cfe9f2;
+  font-size: 12.5px;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.panel h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #eaf9ff;
+}
+
+.panel h3 {
+  margin: 10px 0 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #88b8c8;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.chip {
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(150, 230, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #bfe4ef;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.chip.is-on {
+  border-color: rgba(150, 236, 255, 0.5);
+  background: rgba(94, 214, 236, 0.22);
+  color: #f2fdff;
+}
+
+.species {
+  display: grid;
+  gap: 1px;
+}
+
+.sp {
+  display: grid;
+  grid-template-columns: 1fr 22px 26px 22px;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+}
+
+/* The species name is a menu: pick another fish and this row becomes it. */
+.sp-pick-wrap {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.sp-pick-wrap::after {
+  content: "▾";
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
+  font-size: 9px;
+  color: #7fb9c9;
+  pointer-events: none;
+}
+
+.sp-pick {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  max-width: 100%;
+  padding: 3px 16px 3px 6px;
+  border-radius: 7px;
+  border: 1px solid rgba(150, 230, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #d7eef7;
+  font: inherit;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.sp-pick:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.sp-pick:focus-visible {
+  outline: 1px solid rgba(150, 236, 255, 0.55);
+  outline-offset: 1px;
+}
+
+.sp-pick option {
+  background: #08222e;
+  color: #d7eef7;
+}
+
+.sp.is-empty .sp-pick {
+  border-style: dashed;
+  color: #7fa3b0;
+}
+
+/* Decorations: one menu to pick a kind, a + to drop it in, and a row per
+   piece that is already in the tank. */
+.decor-bar {
+  display: grid;
+  grid-template-columns: 1fr 22px;
+  align-items: center;
+  gap: 5px;
+}
+
+.decor-list {
+  display: grid;
+  gap: 1px;
+  margin-top: 4px;
+}
+
+.decor-row {
+  display: grid;
+  grid-template-columns: 9px 1fr 22px;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+}
+
+.decor-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(6, 22, 30, 0.6);
+  box-shadow: 0 0 0 1px rgba(150, 230, 255, 0.12);
+}
+
+.decor-name {
+  font-size: 11.5px;
+  color: #c4e5ef;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Clean-up crew: the same row shape as the fish, without the species menu. */
+.crew {
+  display: grid;
+  gap: 1px;
+}
+
+.crew-name {
+  font-size: 11.5px;
+  color: #cfe9f2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Tank care: two meters and the fish's current list of wants. */
+.care {
+  display: grid;
+  gap: 6px;
+}
+
+.care-row {
+  display: grid;
+  grid-template-columns: 34px 1fr 58px;
+  align-items: center;
+  gap: 7px;
+}
+
+.care-key {
+  font-size: 11.5px;
+  color: #c4e5ef;
+}
+
+.care-meter {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.care-fill {
+  display: block;
+  height: 100%;
+  width: 50%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4fd2ea, #9df3cf);
+  transition: width 0.45s ease, background 0.4s ease;
+}
+
+.care-fill.is-mood {
+  background: linear-gradient(90deg, #6fd0f0, #bfe9a0);
+}
+
+.care-fill[data-tone="ok"] {
+  background: linear-gradient(90deg, #e8c46a, #f0dfa0);
+}
+
+.care-fill[data-tone="low"] {
+  background: linear-gradient(90deg, #e08a6a, #f0b8a0);
+}
+
+.care-word {
+  font-size: 11px;
+  text-align: right;
+  color: #8fd8e8;
+  font-variant-numeric: tabular-nums;
+}
+
+.tasks {
+  display: grid;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.task {
+  display: grid;
+  grid-template-columns: 8px 1fr;
+  align-items: start;
+  gap: 7px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(150, 230, 255, 0.1);
+}
+
+.task-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #ffd27a;
+  box-shadow: 0 0 0 3px rgba(255, 210, 122, 0.14);
+}
+
+.task-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.task-label {
+  font-size: 11.5px;
+  color: #dceff6;
+}
+
+.task-detail {
+  font-size: 10px;
+  color: #7ba7b6;
+}
+
+.task.is-quiet {
+  grid-template-columns: 1fr;
+  padding: 5px 7px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #7ba7b6;
+  font-size: 10.5px;
+}
+
+.feed {
+  margin-top: 2px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(150, 236, 255, 0.32);
+  background: rgba(79, 210, 234, 0.18);
+  color: #e4fbff;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.feed:hover {
+  background: rgba(79, 210, 234, 0.3);
+}
+
+.feed:active {
+  transform: translateY(1px);
+}
+
+.tip {
+  margin: 5px 0 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #7ba7b6;
+}
+
+.sp output {
+  font-size: 12px;
+  color: #8fd8e8;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.step {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(150, 230, 255, 0.2);
+  background: rgba(255, 255, 255, 0.07);
+  color: #cfeeff;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.step:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.step:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 0 0;
+}
+
+.row label {
+  font-size: 12px;
+}
+
+.row output {
+  color: #8fd8e8;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  border: 1px solid rgba(4, 30, 40, 0.8);
+  background: #7fe3f6;
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+  margin-top: 7px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.check input {
+  width: 14px;
+  height: 14px;
+  accent-color: #4fd2ea;
+}
+
+/* Pinned to the bottom of the scrolling panel, so Reset is reachable even in a
+   short window. */
+.panel footer {
+  position: sticky;
+  bottom: -12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px -14px -12px;
+  padding: 8px 14px 9px;
+  border-top: 1px solid rgba(150, 230, 255, 0.12);
+  background: rgba(6, 24, 33, 0.96);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.reset {
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(150, 230, 255, 0.2);
+  background: rgba(255, 255, 255, 0.07);
+  color: #cfeeff;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.reset:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.still-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.still-out {
+  font-size: 11px;
+  color: #6f9dad;
+}
+
+.saved {
+  font-size: 11px;
+  color: #6f9dad;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.saved.is-on {
+  opacity: 1;
+}
+
+.x {
+  border: 0;
+  background: none;
+  color: #9fc7d4;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+@media (max-width: 520px) {
+  .panel {
+    left: 10px;
+    right: 10px;
+    width: auto;
+    top: 58px;
   }
 }
