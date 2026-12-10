@@ -34,6 +34,21 @@ export function mountUI(settings, onChange) {
     gear.setAttribute("aria-expanded", String(open));
   };
 
+  // A trackpad or a free-spinning wheel moves this panel much faster than the
+  // text can be read. Take the wheel ourselves and scroll 55% of the step, so
+  // one notch is about half a screen instead of three. Pinch-zoom (ctrlKey) is
+  // left to the browser.
+  panel.addEventListener(
+    "wheel",
+    (event) => {
+      if (event.ctrlKey) return;
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? panel.clientHeight : 1;
+      panel.scrollTop += event.deltaY * unit * 0.55;
+      event.preventDefault();
+    },
+    { passive: false }
+  );
+
   gear.addEventListener("click", () => openPanel(panel.hidden));
   $("panel-close").addEventListener("click", () => openPanel(false));
   document.addEventListener("keydown", (event) => {

@@ -8,8 +8,11 @@ const SPECIES = {
 };
 
 export class Fish {
-  constructor(kind, x, y, z = 0.7, scale = 1) {
+  constructor(kind, x, y, z = 0.7, scale = 1, traits = null) {
     this.kind = kind;
+    // Per-species character, passed in by the renderer from js/personality.js.
+    // The numbers here are only the fallback for a caller that has none.
+    const t = traits || {};
     // Each fish gets its own tuning object. Sharing the module-level record
     // meant the last fish built rewrote the cruise speed and agility of every
     // fish with the same core type.
@@ -32,11 +35,20 @@ export class Fish {
     // rate and one destination. `pace` scales cruise, `turn` scales agility and
     // `verve` the rate the heading wanders at. The shoal fields put each fish in
     // its own slot around the shoal instead of on the anchor itself.
-    this.pace = 0.86 + Math.random() * 0.28;
+    // A species sets the centre of each value; the jitter keeps two fish of
+    // one species from ever being exact copies of each other.
+    this.pace = (t.pace === undefined ? 1 : t.pace) * (0.93 + Math.random() * 0.14);
     // Not `turn`: the renderer keeps a smoothed turn rate under that name, and
     // the two would overwrite each other (a zero there stops all steering).
-    this.steer = 0.86 + Math.random() * 0.46;
-    this.verve = 0.6 + Math.random() * 0.9;
+    this.steer = (t.steer === undefined ? 1 : t.steer) * (0.9 + Math.random() * 0.2);
+    this.verve = (t.verve === undefined ? 1 : t.verve) * (0.82 + Math.random() * 0.36);
+    // Where the fish keeps its station in the water: 0 is the surface, 1 the
+    // sand. A goby works the floor, a chromis hangs mid-water, a tang grazes
+    // the rock. `bold` is how close a scare can get before it bolts, and
+    // `food` is how hard it goes for a pellet.
+    this.depth = t.depth === undefined ? 0.5 : t.depth;
+    this.bold = t.bold === undefined ? 0.5 : t.bold;
+    this.food = t.food === undefined ? 1 : t.food;
     this.shoalAngle = Math.random() * TAU;
     this.shoalSpin = (Math.random() < 0.5 ? -1 : 1) * (0.12 + Math.random() * 0.28);
     this.shoalR = 26 + Math.random() * 110;
@@ -69,7 +81,7 @@ export class Fish {
       const dx = this.x - s.x;
       const dy = this.y - s.y;
       const d = Math.hypot(dx, dy) || 0.001;
-      const R = 172 + this.length * 0.5;
+      const R = (172 + this.length * 0.5) * (1.34 - this.bold * 0.68);
       if (d < R) {
         const f = 1 - d / R;
         ax += (dx / d) * f * 15;
@@ -223,10 +235,18 @@ export class Fish {
     if (this.y < padTop) ay += ((padTop - this.y) / padTop) * 4;
     if (this.y > padBottom) ay -= Math.min(4, (this.y - padBottom) / 24) * 4;
 
+    // A soft pull toward the species' own depth band. It is weaker than every
+    // other force here, so feeding, fleeing and shoaling still win, but a fish
+    // no longer spreads over the whole column.
+    const bandTop = padTop;
+    const bandBottom = padBottom;
+    const bandY = bandTop + (bandBottom - bandTop) * this.depth;
+    ay += ((bandY - this.y) / Math.max(80, bandBottom - bandTop)) * 0.9 * calm;
+
     const mag = Math.hypot(ax, ay) || 0.001;
     let speed = sp.cruise * this.pace * (1 + this.panic * 1.35);
     // Hungry fish go for food harder; a fed tank nibbles at it.
-    if (food) speed *= (foodD < 90 ? 0.75 : 1.15) * (0.88 + (world.hunger || 0) * 0.5);
+    if (food) speed *= (foodD < 90 ? 0.75 : 1.15) * (0.88 + (world.hunger || 0) * 0.5) * (0.78 + this.food * 0.32);
     const tx = (ax / mag) * speed;
     const ty = (ay / mag) * speed;
     const k = 1 - Math.exp(-sp.agility * this.steer * dt * (1 + this.panic * 0.9));

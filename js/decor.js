@@ -4,10 +4,15 @@
 // Positions are stored as a fraction of the window width plus an offset from
 // the sand line, so decorations stay put when the window is resized.
 
+import { PACK_SALT_DECOR } from "./packs/pack-salt.js";
+import { PACK_FRESH_DECOR } from "./packs/pack-fresh.js";
+
 const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
-export const MAX_DECOR = 24;
+// A big tank needs room to be built in. The old ceiling of 24 filled the sand
+// and left the back of the tank bare.
+export const MAX_DECOR = 56;
 
 // `ground` is how far above the sand line the piece sits by default, `scale`
 // is the random size range and `hit` the rough grab radius in pixels.
@@ -58,13 +63,20 @@ export const DECOR = {
   },
 };
 
+// The two variety packs bring six pieces each. A pack entry names a painter the
+// reef already has and its own palette, so a new piece is data, not new code.
+const PACK_DECOR = { salt: PACK_SALT_DECOR, fresh: PACK_FRESH_DECOR };
+for (const list of Object.values(PACK_DECOR)) {
+  for (const piece of list) DECOR[piece.key] = { ...piece };
+}
+
 export const DECOR_ORDER = Object.keys(DECOR);
 
 // Which scenery belongs in which water. A freshwater tank gets wood, eelgrass
 // and limestone; the marine pieces stay on the reef.
 export const DECOR_FOR = {
-  salt: DECOR_ORDER.slice(),
-  fresh: ["rock", "branch", "kelp", "tubes", "shell"],
+  salt: [...Object.keys(DECOR).filter((k) => !PACK_FRESH_DECOR.some((d) => d.key === k))],
+  fresh: ["rock", "branch", "kelp", "tubes", "shell", ...PACK_FRESH_DECOR.map((d) => d.key)],
 };
 
 export const decorKindsFor = (eco) => DECOR_FOR[eco] || DECOR_ORDER;
@@ -167,11 +179,14 @@ export function decorAnchor(item, reef) {
 
 export function drawDecor(ctx, items, reef, t) {
   if (!items || !items.length) return;
-  const order = items.slice().sort((a, b) => (LAYER[a.kind] || 1) - (LAYER[b.kind] || 1));
+  const layerOf = (item) => LAYER[item.kind] ?? DECOR[item.kind]?.layer ?? 1;
+  const order = items.slice().sort((a, b) => layerOf(a) - layerOf(b));
   for (const item of order) {
     const { x, y, s } = decorAnchor(item, reef);
     const phase = item.seed * 0.013;
-    switch (item.kind) {
+    // A pack piece says which existing painter draws it; the base pieces are
+    // named after their own painter.
+    switch (DECOR[item.kind]?.painter || item.kind) {
       case "rock":
         reef.drawRock(ctx, {
           x,

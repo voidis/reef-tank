@@ -4,6 +4,8 @@
 // `look` is everything the desktop renderer needs to draw the species.
 import { FRESH_SPECIES } from "./species-fresh.js";
 import { SALT_EXTRA } from "./species-extra.js";
+import { PACK_SALT } from "./packs/pack-salt.js";
+import { PACK_FRESH } from "./packs/pack-fresh.js";
 
 export const SPECIES = {
   clown: {
@@ -707,15 +709,16 @@ export const FRESH_STOCK_ORDER = [
 ];
 
 // The later marine species are recorded compactly and expanded into the same
-// `look` shape, so the panel and the renderer cannot tell the two apart.
-Object.assign(SPECIES, SALT_EXTRA);
+// `look` shape, so the panel and the renderer cannot tell the two apart. The
+// variety pack joins them, which makes it a normal part of the salt catalogue.
+Object.assign(SPECIES, SALT_EXTRA, PACK_SALT);
 
 // Taken before the freshwater fish are merged in, so each water type only ever
 // offers its own species in the panel.
 const SALT_CATALOGUE = Object.keys(SPECIES);
-Object.assign(SPECIES, FRESH_SPECIES);
+Object.assign(SPECIES, FRESH_SPECIES, PACK_FRESH);
 
-export const FRESH_CATALOGUE = Object.keys(FRESH_SPECIES);
+export const FRESH_CATALOGUE = [...Object.keys(FRESH_SPECIES), ...Object.keys(PACK_FRESH)];
 
 export const catalogueFor = (eco) => (eco === "fresh" ? FRESH_CATALOGUE : SALT_CATALOGUE);
 export const stockOrderFor = (eco) => (eco === "fresh" ? FRESH_STOCK_ORDER : STOCK_ORDER);
@@ -723,5 +726,7 @@ export const stockOrderFor = (eco) => (eco === "fresh" ? FRESH_STOCK_ORDER : STO
 // Kept under the old name for the saltwater panel and older callers.
 export const CATALOGUE = SALT_CATALOGUE;
 
-// Soft ceiling so a fully stocked tank stays smooth.
-export const TOTAL_LIMIT = 60;
+// A big tank holds a lot of fish. The ceiling is high enough for several
+// species at their own limits and for the two variety packs to be in the water
+// at once, and low enough that a full tank still holds its frame rate.
+export const TOTAL_LIMIT = 150;

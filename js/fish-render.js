@@ -6,6 +6,7 @@
 import { Fish } from "./fish.js";
 import { SPECIES } from "./species.js";
 import { isPredator } from "./predator.js";
+import { traitsFor } from "./personality.js";
 
 const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -158,10 +159,23 @@ export class RealFish extends Fish {
       species.behavior === "clown" || species.behavior === "territory"
         ? species.behavior
         : "chromis";
-    super(coreKind, x, y, z, scale);
+    // The species' own character goes to the core, which uses it for pace,
+    // turn rate, station in the water, how shy it is and how hard it feeds.
+    super(coreKind, x, y, z, scale, species.traits || traitsFor(key, species));
 
     this.species = key;
     this.look = species.look;
+    // Optional silhouette numbers a species may carry. Every default below
+    // reproduces the old body exactly, so a fish without a `shape` is painted
+    // as it always was.
+    const shape = species.shape || {};
+    const num = (v, lo, hi, fallback) => (Number.isFinite(v) ? clamp(v, lo, hi) : fallback);
+    this.shape = {
+      bodyCurve: num(shape.bodyCurve, 0, 1, 0.5), // 0.5 is today's back
+      eye: num(shape.eye, 0.7, 1.4, 1), // 1 is today's eye
+      peduncle: num(shape.peduncle, 0.5, 1.2, 1), // 1 is today's wrist
+      jaw: num(shape.jaw, -1, 1, 0), // -1 down, 0 level, 1 up
+    };
     this.kind = species.behavior === "solo" ? "solo" : coreKind;
     // The shoal this fish belongs to. main.js keeps a drifting anchor per
     // shoaling species, so two shoals no longer share one point of the tank.
@@ -473,17 +487,23 @@ export class RealFish extends Fish {
       ctx.closePath();
       return;
     }
-    ctx.moveTo(tip, 0);
+    // Silhouette knobs: an arched back lifts the mid-body, the wrist narrows
+    // into the tail, and the jaw sets the height of the snout tip. At the
+    // defaults (curve 0.5, peduncle 1, jaw 0) this is the old path exactly.
+    const arch = 1 + (this.shape.bodyCurve - 0.5) * 0.3;
+    const wrist = H * 0.15 * this.shape.peduncle;
+    const jawY = this.shape.jaw * H * 0.18;
+    ctx.moveTo(tip, jawY);
     // forehead and back
-    ctx.bezierCurveTo(tip - L * 0.03, -H * 0.5, L * 0.36, -H * 0.94, L * 0.12, -H * 0.99);
-    ctx.bezierCurveTo(-L * 0.08, -H * 1.02, -L * 0.28, -H * 0.86, -L * 0.36 + bend * 0.4, -H * 0.42);
+    ctx.bezierCurveTo(tip - L * 0.03, -H * 0.5 * arch + jawY * 0.7, L * 0.36, -H * 0.94 * arch, L * 0.12, -H * 0.99 * arch);
+    ctx.bezierCurveTo(-L * 0.08, -H * 1.02 * arch, -L * 0.28, -H * 0.86 * arch, -L * 0.36 + bend * 0.4, -H * 0.42);
     // caudal peduncle: the narrow wrist the tail hangs from
-    ctx.lineTo(-L * 0.38 + bend, -H * 0.15);
-    ctx.lineTo(-L * 0.38 + bend, H * 0.15);
+    ctx.lineTo(-L * 0.38 + bend, -wrist);
+    ctx.lineTo(-L * 0.38 + bend, wrist);
     ctx.lineTo(-L * 0.36 + bend * 0.4, H * 0.4);
     // belly, then the jaw back up to the snout
-    ctx.bezierCurveTo(-L * 0.28, H * 0.84, -L * 0.09, H * 1.0, L * 0.1, H * 0.95);
-    ctx.bezierCurveTo(L * 0.31, H * 0.89, tip - L * 0.04, H * 0.42, tip, H * 0.05);
+    ctx.bezierCurveTo(-L * 0.28, H * 0.84 * arch, -L * 0.09, H * 1.0 * arch, L * 0.1, H * 0.95 * arch);
+    ctx.bezierCurveTo(L * 0.31, H * 0.89, tip - L * 0.04, H * 0.42 + jawY, tip, H * 0.05 + jawY);
     ctx.closePath();
   }
 
@@ -1884,7 +1904,12 @@ export class RealFish extends Fish {
     // on a gar it is the whole of the face.
     const ex = this._beak ? L * 0.31 : L * 0.32 + snout * 0.3 - clamp(this.turn * 0.16, -0.7, 0.7) * L * 0.05;
     const ey = -H * 0.3;
-    const eyeR = Math.max(1.2, L * (this._beak ? 0.034 : 0.042));
+    // A deep-bodied fish carries a smaller-looking eye than a slim one, the way
+    // a butterflyfish does against a wrasse, and `shape.eye` lets a species
+    // nudge its own. The size still bottoms out at a readable dot.
+    const depthRatio = H / Math.max(1, L);
+    const depthEye = clamp(1 - (depthRatio - 0.17) * 1.4, 0.8, 1.12);
+    const eyeR = Math.max(1, L * (this._beak ? 0.034 : 0.042) * clamp(depthEye * this.shape.eye, 0.5, 1.6));
 
     // A dark mask over the snout (raccoon butterfly, lemonpeel) or a stripe
     // through the eye (royal gramma) is drawn under the eye, clipped to the
@@ -2042,7 +2067,9 @@ export class RealFish extends Fish {
     const breath = 0.5 + 0.5 * Math.sin(this.gill || this.phase);
     const open = 0.18 + breath * 0.22 + (this.feedPulse || 0) * 1.05;
     const mouthX = L * 0.5 + snout;
-    const mouthY = H * 0.06;
+    // `shape.jaw` turns the mouth up (a surface feeder) or down (a grazer and
+    // a bottom feeder); level is the old position.
+    const mouthY = H * 0.06 + this.shape.jaw * H * 0.18;
 
     // A gar's mouth is the seam of its beak, drawn with the beak. Two lips at
     // the tip of a needle would be the one thing that gives it away.

@@ -32,6 +32,10 @@ export function packSpecies(records) {
       agility: r.agility,
       tailRate: r.tailRate,
       max: r.max,
+      // A pack may carry its own personality and silhouette, and may add any
+      // look field the renderer already knows about.
+      ...(r.traits ? { traits: r.traits } : {}),
+      ...(r.shape ? { shape: r.shape } : {}),
       look: {
         aspect: r.aspect,
         bodyAxis: r.bodyAxis || "y",
@@ -67,6 +71,7 @@ export function packSpecies(records) {
         ...(r.faceMask ? { faceMask: r.faceMask } : {}),
         ...(r.eyestripe ? { eyestripe: true } : {}),
         ...(r.caudalSpine ? { caudalSpine: r.caudalSpine } : {}),
+        ...(r.look || {}),
       },
     };
   }
