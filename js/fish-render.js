@@ -1289,7 +1289,10 @@ export class RealFish extends Fish {
   // A coloured patch and band at the wrist of the tail: the Achilles tang's
   // orange saddle and white scalpel band, drawn inside the body clip.
   peduncle(ctx, L, H, S) {
-    const [fill, band] = S.tailPatch;
+    // A pack record may give one colour; the wrist band then stays invisible.
+    const [fill, band] = Array.isArray(S.tailPatch)
+      ? S.tailPatch
+      : [S.tailPatch, "rgba(0, 0, 0, 0)"];
     const px = -L * 0.225;
     const glow = ctx.createRadialGradient(
       px,

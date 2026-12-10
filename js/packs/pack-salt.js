@@ -79,7 +79,7 @@ export const PACK_SALT = packSpecies([
     pattern: "bars",
     bars: [[0.24, 0.035], [-0.05, 0.03]],
     barColor: "rgba(22, 46, 34, 0.44)",
-    tailPatch: "rgba(20, 30, 24, 0.6)",
+    tailPatch: ["rgba(20, 30, 24, 0.6)", "rgba(0, 0, 0, 0)"],
     spiny: true,
     scale: 1.05,
     traits: { pace: 0.8, steer: 1.35, verve: 0.9, depth: 0.8, bold: 0.5, food: 1.15 },
