@@ -128,6 +128,15 @@ body {
   color: #eaf9ff;
 }
 
+.panel h2 .ver {
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: #6f9dad;
+  vertical-align: 1px;
+}
+
 .panel h3 {
   margin: 10px 0 5px;
   font-size: 10.5px;
@@ -166,6 +175,39 @@ body {
 .species {
   display: grid;
   gap: 1px;
+}
+
+/* The species filter: one field above a list that is now over a hundred rows
+   long. Same border, fill and type as the species menus it narrows. */
+.species-find {
+  width: 100%;
+  height: 34px;
+  margin: 0 0 8px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(150, 230, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e6f7fd;
+  font: inherit;
+  font-size: 13px;
+}
+
+.species-find::placeholder {
+  color: #7fa3b0;
+}
+
+.species-find:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.species-find:focus-visible {
+  outline: 2px solid rgba(150, 236, 255, 0.55);
+  outline-offset: 1px;
+  border-color: rgba(150, 236, 255, 0.55);
+}
+
+.species-none {
+  grid-column: 1 / -1;
 }
 
 .sp {

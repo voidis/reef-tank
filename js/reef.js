@@ -52,9 +52,12 @@ export class Reef {
     this.bg = null;
   }
 
-  layout(w, h) {
+  layout(w, h, scale) {
     this.w = w;
     this.h = h;
+    // The baked scenery is painted at the same scale as the live canvas, so
+    // the sand and the distant reef are as sharp as the fish in front of them.
+    this.bakeScale = scale;
     const s = Math.max(0.58, Math.min(w / 1280, h / 800, 1.4));
     this.s = s;
     this.sandTop = h - Math.max(62, h * 0.15);
@@ -116,7 +119,7 @@ export class Reef {
       });
     }
 
-    this.buildBackground();
+    this.buildBackground(scale);
   }
 
   update(dt) {

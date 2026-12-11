@@ -4,6 +4,7 @@
 // never drift from what the window shows: the export only changes the surface
 // it is painted on, never the order or the content of the drawing.
 import { drawDecor } from "./decor.js";
+import { drawMicrofauna } from "./microfauna.js";
 
 const TAU = Math.PI * 2;
 const SCARE_RADIUS = 158;
@@ -86,7 +87,7 @@ function grade(ctx, env, w, h) {
 // `view` is a plain snapshot of the tank: the scene, its residents, the
 // settings that change the look, and the transient bits (food, ripples).
 export function paintTank(ctx, view) {
-  const { reef, fish, prey = [], critters, decor, effects, care, pellets, crumbs, rings, scare, t, w, h, env } = view;
+  const { reef, fish, prey = [], critters, decor, effects, care, pellets, crumbs, rings, scare, t, w, h, env, microfauna = [] } = view;
 
   // Water clarity is not a HUD number: overfeeding puts visible flocs in the
   // column and turns the far water slightly opaque.
@@ -96,6 +97,9 @@ export function paintTank(ctx, view) {
   }
   reef.drawBackground(ctx, t);
   drawDecor(ctx, decor, reef, t);
+  // Small sand life belongs to the scenery: it sits on the floor, behind the
+  // fish, and never takes part in the stock.
+  drawMicrofauna(ctx, microfauna, reef, t);
 
   if (effects.shadows) {
     for (const f of fish) f.drawShadow(ctx, reef.sandTop);

@@ -9,6 +9,7 @@ import { hitTest, moveTo } from "./decor.js";
 import { paintTank } from "./paint.js";
 import { renderStill, stillBytes } from "./still.js";
 import { CRITTERS, CRITTER_ORDER, buildPerches, createCritter } from "./critters.js";
+import { createMicrofauna, updateMicrofauna } from "./microfauna.js";
 import { catchUp, noteDecor, noteFeed, tick as tickCare } from "./care.js";
 
 const TAU = Math.PI * 2;
@@ -45,6 +46,7 @@ function rebuildScene() {
   state.dpr = 0;
   state.fish.length = 0;
   state.prey.length = 0;
+  state.microfauna.length = 0;
   resize();
   populate();
   syncCrew();
@@ -56,6 +58,7 @@ const state = {
   w: 0,
   h: 0,
   dpr: 0,
+  detail: 1,
   t: 0,
   interacted: false,
   fish: [],
@@ -64,6 +67,9 @@ const state = {
   prey: [],
   preyRespawnIn: PREY.salt.respawn,
   critters: [],
+  // Tiny sand life. Not stock and not saved: the same seeded population is
+  // rebuilt from the scene, so it cannot be bought or counted as fish.
+  microfauna: [],
   perches: [],
   pellets: [],
   crumbs: [],
@@ -142,10 +148,43 @@ function applyEffects() {
   }
 }
 
+// The canvas does not have to be exactly one pixel per CSS pixel: it has to
+// have enough pixels behind the line work. Below this budget every seam, fin
+// ray and scale edge is thinner than a pixel, and a small window or a panel
+// that scales the page up turns the whole tank soft. Above the budget the
+// display's own ratio takes over, so a big window is not drawn twice.
+const MIN_PIXELS = 3.2e6;
+const MAX_PIXELS = 12e6;
+const MAX_SCALE = 2.5;
+
+function renderScale(w, h) {
+  const display = window.devicePixelRatio || 1;
+  const area = Math.max(1, w * h);
+  const fit = Math.sqrt(MIN_PIXELS / area);
+  const cap = Math.min(MAX_SCALE, Math.sqrt(MAX_PIXELS / area));
+  return Math.max(1, Math.min(Math.max(display, fit), cap));
+}
+
+// Dragging the window to a screen with a different pixel ratio changes
+// devicePixelRatio without a resize event. Watch the media query for it, so the
+// backing store follows the window to the new display.
+let ratioWatch = null;
+function onRatioChange() {
+  ratioWatch = null;
+  resize();
+}
+function watchRatio() {
+  if (!window.matchMedia) return;
+  if (ratioWatch) ratioWatch.removeEventListener("change", onRatioChange);
+  ratioWatch = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+  ratioWatch.addEventListener("change", onRatioChange);
+}
+
 function resize() {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = window.innerWidth;
   const h = window.innerHeight;
+  const dpr = renderScale(w, h);
+  watchRatio();
   if (w === state.w && h === state.h && dpr === state.dpr) return;
 
   canvas.width = Math.round(w * dpr);
@@ -159,8 +198,15 @@ function resize() {
   state.w = w;
   state.h = h;
   state.dpr = dpr;
+  // How finely the fish paint their own detail (fin rays, scale rows, pores).
+  // It follows the pixels, not the window, so a supersampled small canvas gets
+  // the fine passes and a 1× large one does not pay for them.
+  state.detail = Math.min(2, dpr);
 
-  reef.layout(w, h);
+  reef.layout(w, h, dpr);
+  // The population is seeded and its positions are fractions of the tank, so
+  // it only has to be built once; a resize moves it with the sand.
+  if (!state.microfauna.length) state.microfauna = createMicrofauna(reef, w);
   applyEffects();
   rebuildPerches();
 
@@ -542,6 +588,7 @@ function update(dt, now) {
     w: state.w,
   };
   for (const c of state.critters) c.update(dt, critterWorld);
+  updateMicrofauna(state.microfauna, dt, { w: state.w, sandTop: reef.sandTop, t: state.t });
 
   for (let i = state.rings.length - 1; i >= 0; i--) {
     state.rings[i].age += dt;
@@ -559,6 +606,7 @@ function frameView() {
     fish: state.fish,
     prey: state.prey,
     critters: state.critters,
+    microfauna: state.microfauna,
     decor: settings.decor,
     effects: settings.effects,
     care: state.care,
@@ -575,6 +623,10 @@ function frameView() {
 
 function render() {
   state.fish.sort((a, b) => a.z - b.z);
+  // New fish are built at detail 1; the tank's render scale is what decides how
+  // much fine work they carry.
+  for (const f of state.fish) f.detail = state.detail;
+  for (const p of state.prey) p.detail = state.detail;
   paintTank(ctx, frameView());
 }
 

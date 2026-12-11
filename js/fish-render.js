@@ -175,6 +175,16 @@ export class RealFish extends Fish {
       eye: num(shape.eye, 0.7, 1.4, 1), // 1 is today's eye
       peduncle: num(shape.peduncle, 0.5, 1.2, 1), // 1 is today's wrist
       jaw: num(shape.jaw, -1, 1, 0), // -1 down, 0 level, 1 up
+      // A form is a whole silhouette, not a nudge: an eel, a pipefish, a
+      // seahorse and a boxfish are not the shared body with different numbers.
+      form: shape.form || null,
+      // Where the eye sits, as a fraction of body depth below the mid-line.
+      // 0 is the shared fish's eye; a seahorse carries its own much higher, in
+      // the head rather than out on the throat, and a long upright form needs
+      // to move the eye back along the body as well.
+      eyeY: num(shape.eyeY, -0.4, 1.3, 0), // × body length, added to the depth
+      eyeX: num(shape.eyeX, -0.6, 0.6, 0), // × body length, along the body
+      mouthY: num(shape.mouthY, -0.8, 0.3, 0), // × body length, at the snout
     };
     this.kind = species.behavior === "solo" ? "solo" : coreKind;
     // The shoal this fish belongs to. main.js keeps a drifting anchor per
@@ -336,6 +346,64 @@ export class RealFish extends Fish {
       this.vy += (this.climbDir * up - this.vy) * Math.min(1, dt * 5);
       this.vx += (0 - this.vx) * Math.min(1, dt * 3);
     }
+
+    // The odd forms reach further from their centre than the shared body, so
+    // the core's edge margin (three tenths of a length) can let a snout, a
+    // curled tail or an upright head be cut off by the glass. These clearances
+    // are measured from the drawn silhouette, in body lengths.
+    const form = this.shape.form;
+    if (form) {
+      const L = this.length;
+      // The margin is measured in body lengths, then multiplied by the largest
+      // draw scale (z=1: 0.72 + 0.52). The old margins were body-space only, so
+      // the 1.24x draw pushed a snout, coronet or tail through the glass.
+      const ZOOM = 1.24;
+      let mx = 0.35 * L;
+      let top = 0.35 * L;
+      let bottom = 0.35 * L;
+      if (form === "seahorse") {
+        mx = 0.78 * L;
+        top = 0.78 * L;
+        bottom = 0.68 * L;
+      } else if (form === "pipefish") {
+        mx = 0.66 * L;
+        top = 0.66 * L;
+        bottom = 0.66 * L;
+      } else if (form === "eel") {
+        mx = 0.58 * L;
+        top = 0.58 * L;
+        bottom = 0.58 * L;
+      } else if (form === "boxfish") {
+        mx = 0.56 * L;
+        top = 0.56 * L;
+        bottom = 0.56 * L;
+      }
+      mx *= ZOOM;
+      top *= ZOOM;
+      bottom *= ZOOM;
+      this.x = clamp(this.x, mx, Math.max(mx, world.w - mx));
+      this.y = clamp(this.y, top, Math.max(top, world.sandTop - bottom));
+
+      // A garden eel lives in a burrow: it keeps its lower body near the sand
+      // and sways upright, instead of crossing the tank like a worm.
+      if (form === "eel") {
+        const base = world.sandTop - L * 0.6;
+        this.y += (base - this.y) * Math.min(1, dt * 0.8);
+        this.vy *= 0.45;
+        this.climbLeft = 0;
+      }
+    }
+  }
+
+  // The angle the profile is painted at. Most fish turn their whole body to
+  // their heading. A seahorse hangs upright and a garden eel stands in its
+  // burrow, so their heading only leans them a little; rolling them over with
+  // the heading is what made an upright fish swim on its side.
+  profileAngle() {
+    const form = this.shape.form;
+    if (form === "seahorse") return clamp(Math.sin(this.angle) * 0.32, -0.32, 0.32);
+    if (form === "eel") return -Math.PI / 2 + clamp(Math.sin(this.angle) * 0.18, -0.18, 0.18);
+    return this.angle;
   }
 
   // A piscivore closes on the nearest baitfish with a burst, aims its snout at
@@ -470,6 +538,105 @@ export class RealFish extends Fish {
       ctx.quadraticCurveTo(-L * 0.25, H * 0.94, -L * 0.04, H * 0.97);
       ctx.quadraticCurveTo(L * 0.22, H * 0.94, L * 0.36, H * 0.6);
       ctx.quadraticCurveTo(L * 0.46, H * 0.28, tip, H * 0.03);
+      ctx.closePath();
+      return;
+    }
+    if (this.shape.form === "seahorse") {
+      // A seahorse is upright, not horizontal: the body stands on its curled
+      // tail, the head is at the top, and the snout points forward and up. It
+      // is drawn in body lengths rather than in half-depths, because the whole
+      // point of the form is that it is taller than it is long.
+      // KY squashes the vertical axis: an upright seahorse is tall, but at
+      // tank size a 1.7-length tall profile dwarfs every fish beside it. At
+      // 0.6 the body is about 1.1 lengths tall and reads correctly.
+      const KY = 0.6;
+      const y = (v) => v * KY * L;
+      ctx.moveTo(L * 0.5, y(-0.56)); // snout tip, upper lip
+      ctx.lineTo(L * 0.4, y(-0.68)); // snout base
+      ctx.lineTo(L * 0.34, y(-0.84)); // forehead
+      ctx.lineTo(L * 0.3, y(-0.97)); // coronet, point one
+      ctx.lineTo(L * 0.255, y(-0.84));
+      ctx.lineTo(L * 0.22, y(-0.99)); // coronet, point two
+      ctx.lineTo(L * 0.165, y(-0.8)); // back of the skull
+      ctx.quadraticCurveTo(L * 0.04, y(-0.62), L * 0.02, y(-0.42));
+      // the neck: the one place a seahorse is genuinely thin
+      ctx.quadraticCurveTo(-L * 0.01, y(-0.24), -L * 0.07, y(-0.1));
+      // the chest and belly, down to the tail root
+      ctx.bezierCurveTo(-L * 0.23, y(0.08), -L * 0.27, y(0.32), -L * 0.17, y(0.46));
+      ctx.bezierCurveTo(-L * 0.07, y(0.57), L * 0.08, y(0.6), L * 0.16, y(0.7));
+      // the prehensile tail: down, round, and forward into a curl
+      ctx.bezierCurveTo(L * 0.27, y(0.84), L * 0.43, y(0.78), L * 0.41, y(0.62));
+      ctx.bezierCurveTo(L * 0.39, y(0.5), L * 0.26, y(0.48), L * 0.21, y(0.57));
+      ctx.bezierCurveTo(L * 0.17, y(0.64), L * 0.22, y(0.7), L * 0.27, y(0.65));
+      // back up the inside of the curl and along the belly
+      ctx.bezierCurveTo(L * 0.18, y(0.62), L * 0.13, y(0.52), L * 0.08, y(0.44));
+      ctx.bezierCurveTo(-L * 0.01, y(0.3), -L * 0.05, y(0.16), L * 0.01, y(0.0));
+      // the throat, then the underside of the snout
+      ctx.bezierCurveTo(L * 0.04, y(-0.14), L * 0.12, y(-0.3), L * 0.16, y(-0.4));
+      ctx.quadraticCurveTo(L * 0.32, y(-0.48), L * 0.38, y(-0.44));
+      ctx.lineTo(L * 0.5, y(-0.48));
+      ctx.closePath();
+      return;
+    }
+    if (this.shape.form === "pipefish" || this.shape.form === "eel") {
+      // A pipefish and a garden eel are the same idea: a long tube that tapers
+      // to nothing. The pipefish ends in a tiny paddle tail, the eel in a
+      // point, and both carry the eye right up at the snout.
+      const paddle = this.shape.form === "pipefish";
+      // A garden eel has a short, blunt head, not a needle. The path runs from
+      // the upper lip around the rounded snout and back along the body, so the
+      // eye and mouth have a head to sit in instead of a blade tip.
+      if (!paddle) {
+        ctx.moveTo(tip - L * 0.02, -H * 0.22);
+        ctx.quadraticCurveTo(tip - L * 0.005, -H * 0.1, tip, 0);
+        ctx.quadraticCurveTo(tip - L * 0.005, H * 0.1, tip - L * 0.02, H * 0.22);
+        ctx.quadraticCurveTo(L * 0.48, H * 0.5, L * 0.45, H * 0.7);
+        ctx.quadraticCurveTo(L * 0.42, H * 0.93, L * 0.34, H * 0.93);
+        ctx.quadraticCurveTo(L * 0.26, H * 0.93, L * 0.2, H * 0.78);
+        ctx.bezierCurveTo(L * 0.04, H * 0.72, -L * 0.14, H * 0.66, -L * 0.28 + bend * 0.3, H * 0.56);
+        ctx.bezierCurveTo(-L * 0.37 + bend * 0.6, H * 0.48, -L * 0.45 + bend, H * 0.26, -L * 0.5 + bend, 0);
+        ctx.bezierCurveTo(-L * 0.45 + bend, -H * 0.26, -L * 0.37 + bend * 0.6, -H * 0.48, -L * 0.28 + bend * 0.3, -H * 0.56);
+        ctx.bezierCurveTo(-L * 0.14, -H * 0.66, L * 0.04, -H * 0.72, L * 0.2, -H * 0.78);
+        ctx.quadraticCurveTo(L * 0.26, -H * 0.93, L * 0.34, -H * 0.93);
+        ctx.quadraticCurveTo(L * 0.42, -H * 0.93, L * 0.45, -H * 0.7);
+        ctx.quadraticCurveTo(L * 0.48, -H * 0.45, tip - L * 0.02, -H * 0.22);
+        ctx.closePath();
+        return;
+      }
+      ctx.moveTo(tip, 0);
+      ctx.quadraticCurveTo(L * 0.48, -H * 0.45, L * 0.45, -H * 0.7);
+      ctx.quadraticCurveTo(L * 0.42, -H * 0.93, L * 0.34, -H * 0.93);
+      ctx.quadraticCurveTo(L * 0.26, -H * 0.93, L * 0.2, -H * 0.78);
+      ctx.bezierCurveTo(L * 0.04, -H * 0.72, -L * 0.14, -H * 0.66, -L * 0.28 + bend * 0.3, -H * 0.56);
+      // the small rounded tail a pipefish actually has; the eel's tail is the
+      // pointed end of the path above
+      ctx.bezierCurveTo(-L * 0.37 + bend * 0.5, -H * 0.5, -L * 0.45 + bend, -H * 0.62, -L * 0.51 + bend, -H * 0.42);
+      ctx.quadraticCurveTo(-L * 0.58 + bend, 0, -L * 0.51 + bend, H * 0.42);
+      ctx.bezierCurveTo(-L * 0.45 + bend, H * 0.62, -L * 0.37 + bend * 0.5, H * 0.5, -L * 0.28 + bend * 0.3, H * 0.56);
+      ctx.bezierCurveTo(-L * 0.14, H * 0.66, L * 0.04, H * 0.72, L * 0.2, H * 0.78);
+      ctx.quadraticCurveTo(L * 0.26, H * 0.93, L * 0.34, H * 0.93);
+      ctx.quadraticCurveTo(L * 0.42, H * 0.93, L * 0.45, H * 0.7);
+      ctx.quadraticCurveTo(L * 0.48, H * 0.45, tip, 0);
+      ctx.closePath();
+      return;
+    }
+    if (this.shape.form === "boxfish") {
+      // A boxfish is a cube with a face: a flat back, a flat belly, a square
+      // flank and a short peduncle, with a small snout on the front corner.
+      ctx.moveTo(tip, H * 0.02);
+      ctx.quadraticCurveTo(L * 0.43, -H * 0.3, L * 0.33, -H * 0.6);
+      ctx.quadraticCurveTo(L * 0.27, -H * 0.98, L * 0.1, -H * 1.02);
+      ctx.lineTo(-L * 0.16, -H * 1.0);
+      ctx.quadraticCurveTo(-L * 0.26, -H * 0.98, -L * 0.29, -H * 0.62);
+      ctx.lineTo(-L * 0.32, -H * 0.2);
+      ctx.quadraticCurveTo(-L * 0.33, -H * 0.05, -L * 0.4, -H * 0.03);
+      ctx.lineTo(-L * 0.4, H * 0.03);
+      ctx.quadraticCurveTo(-L * 0.33, H * 0.05, -L * 0.32, H * 0.2);
+      ctx.lineTo(-L * 0.29, H * 0.6);
+      ctx.quadraticCurveTo(-L * 0.25, H * 0.98, -L * 0.1, H * 1.02);
+      ctx.lineTo(L * 0.12, H * 1.0);
+      ctx.quadraticCurveTo(L * 0.28, H * 0.96, L * 0.34, H * 0.6);
+      ctx.quadraticCurveTo(L * 0.44, H * 0.28, tip, H * 0.02);
       ctx.closePath();
       return;
     }
@@ -799,6 +966,10 @@ export class RealFish extends Fish {
   }
 
   tail(ctx, L, H, S) {
+    // An eel, a pipefish and a seahorse have no caudal fin: their tail is the
+    // end of the body, drawn by its own silhouette. A fan hung on the wrist
+    // would be a fish tail on a fish that has none.
+    if (S.tail === "none") return;
     // A tail beats wider as a fish puts on speed, and barely at all when it is
     // hanging in the water. The old fixed amplitude made a hovering fish look
     // like it was going somewhere.
@@ -1906,14 +2077,21 @@ export class RealFish extends Fish {
     // A beak carries the eye at the back of the skull, where the snout meets it:
     // the further the beak runs forward the less of the head the eye owns, and
     // on a gar it is the whole of the face.
-    const ex = this._beak ? L * 0.31 : L * 0.32 + snout * 0.3 - clamp(this.turn * 0.16, -0.7, 0.7) * L * 0.05;
-    const ey = -H * 0.3;
+    const ex =
+      (this._beak ? L * 0.31 : L * 0.32 + snout * 0.3 - clamp(this.turn * 0.16, -0.7, 0.7) * L * 0.05) +
+      this.shape.eyeX * L;
+    const ey = -H * 0.3 - this.shape.eyeY * L;
     // A deep-bodied fish carries a smaller-looking eye than a slim one, the way
     // a butterflyfish does against a wrasse, and `shape.eye` lets a species
     // nudge its own. The size still bottoms out at a readable dot.
     const depthRatio = H / Math.max(1, L);
     const depthEye = clamp(1 - (depthRatio - 0.17) * 1.4, 0.8, 1.12);
-    const eyeR = Math.max(1, L * (this._beak ? 0.034 : 0.042) * clamp(depthEye * this.shape.eye, 0.5, 1.6));
+    let eyeR = Math.max(1, L * (this._beak ? 0.034 : 0.042) * clamp(depthEye * this.shape.eye, 0.5, 1.6));
+    // A pipefish and a garden eel have a head barely deeper than the shared
+    // eye, so the shared size puts a bead on a wire. Cap it by the head depth.
+    if (this.shape.form === "pipefish" || this.shape.form === "eel") {
+      eyeR = Math.min(eyeR, Math.max(1.4, H * 0.34));
+    }
 
     // A dark mask over the snout (raccoon butterfly, lemonpeel) or a stripe
     // through the eye (royal gramma) is drawn under the eye, clipped to the
@@ -2073,7 +2251,7 @@ export class RealFish extends Fish {
     const mouthX = L * 0.5 + snout;
     // `shape.jaw` turns the mouth up (a surface feeder) or down (a grazer and
     // a bottom feeder); level is the old position.
-    const mouthY = H * 0.06 + this.shape.jaw * H * 0.18;
+    const mouthY = H * 0.06 + this.shape.jaw * H * 0.18 + this.shape.mouthY * L;
 
     // A gar's mouth is the seam of its beak, drawn with the beak. Two lips at
     // the tip of a needle would be the one thing that gives it away.
@@ -2520,7 +2698,7 @@ export class RealFish extends Fish {
     // The caudal fin is behind the body; only the tips of a tall one clear its
     // outline. A fan tail is fully hidden at this angle, so it is not drawn.
     ctx.save();
-    ctx.globalAlpha *= S.tail === "fan" ? 0 : 0.24;
+    ctx.globalAlpha *= S.tail === "fan" || S.tail === "none" ? 0 : 0.24;
     // Behind a face turned off-axis, the tail's tips show on the far side.
     ctx.translate(-yaw * W * 0.34, 0);
     ctx.rotate(-yaw * 0.09);
@@ -3096,7 +3274,10 @@ export class RealFish extends Fish {
     // The face begins a little before the width-matched point and is fully in
     // by a little after it. Both silhouettes are the same width there, so this
     // is a dissolve of detail, not a size change.
-    const faceT = this.endView
+    // Upright forms stay side-on: a front view would put a fish face on a
+    // standing body they never show.
+    const upright = this.shape.form === "seahorse" || this.shape.form === "eel";
+    const faceT = !upright && this.endView
       ? clamp((out - (this.endSwitch - 0.04)) / 0.08, 0, 1)
       : 0;
 
@@ -3106,18 +3287,29 @@ export class RealFish extends Fish {
     const paintProfile = (alpha = 1) => {
       ctx.save();
       ctx.translate(this.x, this.y);
-      ctx.rotate(this.angle);
-      ctx.scale(zScale * foreshorten, zScale * this.flip);
+      ctx.rotate(this.profileAngle());
+      // A normal fish is turned over by its heading and `flip` puts it back the
+      // right way up, which also faces it left. A seahorse is never turned over
+      // by its heading, so its facing has to be a sideways mirror instead; the
+      // same y-flip would hang it upside down.
+      const uprightEel = this.shape.form === "eel";
+      const mirrorX = this.shape.form === "seahorse" ? this.flip : 1;
+      const mirrorY = this.shape.form === "seahorse" || uprightEel ? 1 : this.flip;
+      ctx.scale(zScale * foreshorten * mirrorX, zScale * mirrorY);
       ctx.rotate(this.bank * this.flip);
       ctx.globalAlpha = (0.9 + this.z * 0.1) * alpha;
 
+      // A finless form (eel, pipefish, seahorse) carries its own fringe in the
+      // silhouette; a fan or a spiny dorsal laid over the tube reads as a fish
+      // costume on a worm.
+      const finless = !!S.finless;
       if (S.rayFin) this.rays(ctx, L, H, S);
     if (S.longDorsal) this.longFin(ctx, L, H, S, true);
     if (S.banner) this.banner(ctx, L, H, S);
     // the far-side pectoral shows through the body behind it
-    if (L > 26) this.pectoral(ctx, L, H, S, true);
-    this.dorsal(ctx, L, H, bend, S);
-    this.anal(ctx, L, H, S);
+    if (!finless && L > 26) this.pectoral(ctx, L, H, S, true);
+    if (!finless) this.dorsal(ctx, L, H, bend, S);
+    if (!finless) this.anal(ctx, L, H, S);
     this.tail(ctx, L, H, S);
 
     // The beak goes on before the body: its base is a straight edge, and under
@@ -3130,10 +3322,10 @@ export class RealFish extends Fish {
     // gives drawn fish away at 1:1.
     this.markings(ctx, L, H, bend, S, snout);
     this.volume(ctx, L, H, bend, S, snout);
-    this.operculum(ctx, L, H, bend, S, snout);
+    if (!finless) this.operculum(ctx, L, H, bend, S, snout);
     if (S.horns) this.horns(ctx, L, H, S);
-    this.pelvic(ctx, L, H, S);
-    this.pectoral(ctx, L, H, S);
+    if (!finless) this.pelvic(ctx, L, H, S);
+    if (!finless) this.pectoral(ctx, L, H, S);
     this.head(ctx, L, H, bend, S, snout);
     // The silhouette last, over everything: a pattern painted right up to the
     // edge must not be allowed to erase the line that separates the fish from

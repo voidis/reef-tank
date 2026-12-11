@@ -59,6 +59,7 @@ export function packSpecies(records) {
         ...(r.spots ? { spots: r.spots } : {}),
         ...(r.scaleLine ? { scaleLine: r.scaleLine } : {}),
         ...(r.boxy ? { boxy: true } : {}),
+        ...(r.finless ? { finless: true } : {}),
         ...(r.horns ? { horns: true } : {}),
         ...(r.banner ? { banner: true } : {}),
         ...(r.tailPatch ? { tailPatch: r.tailPatch } : {}),

@@ -6,6 +6,7 @@ import { FRESH_SPECIES } from "./species-fresh.js";
 import { SALT_EXTRA } from "./species-extra.js";
 import { PACK_SALT } from "./packs/pack-salt.js";
 import { PACK_FRESH } from "./packs/pack-fresh.js";
+import { PACK_MEGA_SALT, PACK_MEGA_FRESH } from "./packs/pack-mega.js";
 
 export const SPECIES = {
   clown: {
@@ -711,14 +712,28 @@ export const FRESH_STOCK_ORDER = [
 // The later marine species are recorded compactly and expanded into the same
 // `look` shape, so the panel and the renderer cannot tell the two apart. The
 // variety pack joins them, which makes it a normal part of the salt catalogue.
-Object.assign(SPECIES, SALT_EXTRA, PACK_SALT);
+Object.assign(SPECIES, SALT_EXTRA, PACK_SALT, PACK_MEGA_SALT);
 
 // Taken before the freshwater fish are merged in, so each water type only ever
 // offers its own species in the panel.
 const SALT_CATALOGUE = Object.keys(SPECIES);
-Object.assign(SPECIES, FRESH_SPECIES, PACK_FRESH);
 
-export const FRESH_CATALOGUE = [...Object.keys(FRESH_SPECIES), ...Object.keys(PACK_FRESH)];
+// Both hand-written packs used `scissortail` for a different fish. Keeping the
+// fresh one under its own key means neither water loses a species and the named
+// counts add up to the number of fish the catalogue actually holds.
+const FRESH_PACK = { ...PACK_FRESH };
+if (FRESH_PACK.scissortail) {
+  FRESH_PACK.scissortailfresh = FRESH_PACK.scissortail;
+  delete FRESH_PACK.scissortail;
+}
+
+Object.assign(SPECIES, FRESH_SPECIES, FRESH_PACK, PACK_MEGA_FRESH);
+
+export const FRESH_CATALOGUE = [
+  ...Object.keys(FRESH_SPECIES),
+  ...Object.keys(FRESH_PACK),
+  ...Object.keys(PACK_MEGA_FRESH),
+];
 
 export const catalogueFor = (eco) => (eco === "fresh" ? FRESH_CATALOGUE : SALT_CATALOGUE);
 export const stockOrderFor = (eco) => (eco === "fresh" ? FRESH_STOCK_ORDER : STOCK_ORDER);

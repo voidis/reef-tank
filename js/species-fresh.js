@@ -664,21 +664,24 @@ export const FRESH_SPECIES = {
       snout: 0.15,
       bodyAxis: "y",
       body: [
-        [0, "#2b3524"],
-        [0.26, "#4d5a2c"],
-        [0.54, "#8b8c3c"],
-        [0.8, "#c9ae58"],
-        [1, "#e8cf86"],
+        [0, "#1e2c22"],
+        [0.26, "#4a6428"],
+        [0.54, "#9aa63c"],
+        [0.8, "#dcc65c"],
+        [1, "#f6eba8"],
       ],
-      outline: "rgba(28, 32, 18, 0.48)",
+      outline: "rgba(22, 34, 18, 0.5)",
       tail: "fan",
-      tailColors: ["rgba(196, 168, 96, 0.88)", "rgba(136, 114, 62, 0.86)"],
-      fin: ["rgba(176, 152, 86, 0.85)", "rgba(118, 100, 56, 0.7)"],
-      finEdge: "rgba(32, 30, 16, 0.46)",
+      tailColors: ["rgba(232, 142, 56, 0.92)", "rgba(172, 92, 32, 0.88)"],
+      // A peacock bass is olive-green above and gold below, and its lower fins
+      // and tail run orange: the warm fins against the cool back are the fish's
+      // whole signature, not a detail.
+      fin: ["rgba(222, 132, 50, 0.9)", "rgba(158, 86, 30, 0.72)"],
+      finEdge: "rgba(28, 30, 14, 0.46)",
       finLift: 1.25,
       // three dark bars over a golden flank, and the tail-spot it is named for
       pattern: "bars",
-      barColor: "rgba(28, 26, 16, 0.6)",
+      barColor: "rgba(22, 26, 14, 0.66)",
       bars: [
         [0.28, 0.026],
         [0.02, 0.026],

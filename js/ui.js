@@ -16,6 +16,10 @@ export function mountUI(settings, onChange) {
   const panel = $("panel");
   const gear = $("panel-toggle");
   const saved = $("saved");
+  // The species filter. Its text lives here, not in the input, so a rebuild of
+  // the rows (a swap, a decor change, a new count) cannot lose it.
+  let speciesFind = null;
+  let findText = "";
 
   const flashSaved = () => {
     saved.classList.add("is-on");
@@ -102,6 +106,9 @@ export function mountUI(settings, onChange) {
 
   function switchEco(next) {
     if (next === eco()) return;
+    // A filter typed for the old water can hide every fish in the new one.
+    findText = "";
+    if (speciesFind) speciesFind.value = "";
     const d = defaultsFor(next);
     settings.ecosystem = d.ecosystem;
     settings.preset = d.preset;
@@ -243,8 +250,17 @@ export function mountUI(settings, onChange) {
   };
 
   // One row per species: a menu with every fish you can keep, minus, count, plus.
+  // The box above the rows narrows the list; it never touches the tank.
   const box = $("species");
   let rowPaints = [];
+  speciesFind = $("species-find");
+  if (speciesFind) {
+    speciesFind.value = findText;
+    speciesFind.addEventListener("input", () => {
+      findText = speciesFind.value;
+      renderSpecies();
+    });
+  }
 
   // Decorations: pick a kind, add it, then drag it around in the tank.
   const decorPick = $("decor-pick");
@@ -404,6 +420,18 @@ export function mountUI(settings, onChange) {
   function renderSpecies() {
     box.textContent = "";
     rowPaints = [];
+    const q = findText.trim().toLowerCase();
+    // With more than a thousand species a flat menu is too long to scroll, so
+    // the find box shortens every row's menu instead of hiding rows. Every row
+    // keeps its own fish even while it is filtered, so nothing in the tank
+    // changes just because you typed in the box.
+    let matches = 0;
+    if (q) {
+      for (const optionKey of catalogueFor(eco())) {
+        const name = SPECIES[optionKey] ? SPECIES[optionKey].label.toLowerCase() : "";
+        if (name.includes(q) || optionKey.toLowerCase().includes(q)) matches++;
+      }
+    }
 
     settings.fish.slots.forEach((key, index) => {
       const species = SPECIES[key];
@@ -420,9 +448,17 @@ export function mountUI(settings, onChange) {
       pick.title = `${species.label} — pick another fish to swap it in`;
       pick.setAttribute("aria-label", `Fish ${index + 1}: ${species.label}`);
       for (const optionKey of catalogueFor(eco())) {
+        const optionSpecies = SPECIES[optionKey];
+        if (!optionSpecies) continue;
+        const hit =
+          optionKey === key ||
+          !q ||
+          optionSpecies.label.toLowerCase().includes(q) ||
+          optionKey.toLowerCase().includes(q);
+        if (!hit) continue;
         const option = document.createElement("option");
         option.value = optionKey;
-        option.textContent = SPECIES[optionKey].label;
+        option.textContent = optionSpecies.label;
         if (optionKey === key) option.selected = true;
         pick.append(option);
       }
@@ -459,6 +495,13 @@ export function mountUI(settings, onChange) {
       rowPaints.push(paint);
       paint();
     });
+
+    if (q && !matches) {
+      const none = document.createElement("p");
+      none.className = "tip species-none";
+      none.textContent = `No species match “${findText.trim()}”.`;
+      box.append(none);
+    }
   }
 
   bindRange(
